@@ -1,6 +1,6 @@
 import { tapSounds } from "./tapSounds";
 import { stageArt, stageAssetIds, type StageArt } from "./stageAssets";
-import { emptySprites, flickPhases, loadFrames, type AnimationClip, type Sprites } from "./animation";
+import { emptySprites, flickPhases, judgmentFrames, loadFrames, type AnimationClip, type Sprites } from "./animation";
 import type { Catalog } from "./score";
 
 type SceneNode = {
@@ -152,7 +152,7 @@ async function buildLayers(catalog: Catalog): Promise<UiLayers> {
   for (const [key, id] of Object.entries(ids))
     clips["stage/" + key] = { frames: [[0, id]], duration: 0, loop: false };
   // A frame strip exported outside the sprite atlas has no clip binding.
-  const gold = catalog.frames.goldJudgment;
+  const gold = judgmentFrames(files ?? [], catalog.frames.goldJudgment);
   if (gold?.length) {
     clips.goldJudgment = {
       frames: gold.map((id, i) => [i / 60, id]),

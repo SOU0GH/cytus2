@@ -76,13 +76,31 @@ const fallbackLoops = new Set([
   "longFire",
 ]);
 
+// Full textures have a fixed origin. Old indexes may point to cropped
+// sprites of varying sizes instead, without the offsets from their atlas.
+export function judgmentFrames(files: { id: number; path: string }[], fallback: number[] = []) {
+  const full = new Map<number, number>();
+  for (const { id, path } of files) {
+    const match = /^03 .*[/\\]PERFECT_Gold_top_(\d{5})_\w+_500x500\.png$/i.exec(path);
+    if (match) full.set(Number(match[1]), id);
+  }
+  if (full.size < 13 || full.size < fallback.length) return fallback;
+  return [...full.keys()].sort((a, b) => a - b).map(n => full.get(n)!);
+}
+
+// DragChild_in frames 40/42/44 alternate dark and bright. Keep the
+// entrance and settle on the authored idle pose for the two linked nodes.
+export function nodeAge(type: number, elapsed: number) {
+  return (type === 4 || type === 7) && elapsed >= 40 / 30 - 1e-6 ? Infinity : elapsed;
+}
+
 export function frameId(
   clip: AnimationClip,
   elapsed: number,
   repeat = clip.loop,
 ) {
   const time =
-    repeat && clip.duration > 0
+    repeat && Number.isFinite(elapsed) && clip.duration > 0
       ? Math.max(0, elapsed) % clip.duration
       : Math.max(0, elapsed);
   let lo = 0;

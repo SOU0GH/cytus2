@@ -338,6 +338,16 @@ def main():
     os.environ.update(PYTHONUTF8="1", PYTHONPATH=str(ROOT / "tools"), CYTUS2_PROGRESS="1")
     os.environ.pop("CYTUS2_MEDIA_DIR", None)
     os.environ["PATH"] = str(KIT) + os.pathsep + os.environ["PATH"]
+    if "--start" in sys.argv and "--check" not in sys.argv and ready():
+        marker = KIT / "complete"
+        revision = web_revision()
+        if marker.read_bytes() != revision.encode():
+            print("检测到网页源码更新，正在重新构建。")
+            run("node.exe", "node_modules/vite/bin/vite.js", "build", cwd=WEB)
+            marker.write_bytes(revision.encode())
+        print("资源已就绪，正在打开本地阅读器。")
+        return
+
     local = "--local" in sys.argv
     if "--check" not in sys.argv and ("--start" not in sys.argv or not (KIT / "complete").is_file()):
         check_environment()
@@ -365,16 +375,6 @@ def main():
             previous = current
         else:
             previous = {"apk": current["apk"]}
-    if "--start" in sys.argv and previous == current and ready():
-        marker = KIT / "complete"
-        revision = web_revision()
-        if marker.read_bytes() != revision.encode():
-            print("检测到网页源码更新，正在重新构建。")
-            run("node.exe", "node_modules/vite/bin/vite.js", "build", cwd=WEB)
-            marker.write_bytes(revision.encode())
-        print("资源已就绪，正在打开本地阅读器。")
-        return
-
     check_environment()
     LOG.write_text("", encoding="utf-8")
     print(f"  详细进度：{LOG}")

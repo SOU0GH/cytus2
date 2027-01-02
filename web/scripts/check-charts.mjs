@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { approachSeconds, compileScore } from "../src/simulator/score.ts";
 import { stageAssetIds } from "../src/simulator/stageAssets.ts";
 import { dragReveal, ringAngles, longRailTime, hitKind, hitMotion, hitSequence, judgmentMotion, longRailMotion } from "../src/simulator/effectTiming.ts";
-import { dragRotation, holdReleaseClip, flickPhases, frameId, holdTileOffset, isClickDrag, noteClips } from "../src/simulator/animation.ts";
+import { nodeAge, judgmentFrames, dragRotation, holdReleaseClip, flickPhases, frameId, holdTileOffset, isClickDrag, noteClips } from "../src/simulator/animation.ts";
 import { visualClock } from "../src/simulator/visualClock.ts";
 import { tapEntrance, tapImpact, tapTail } from "../src/simulator/tapTiming.ts";
 import {
@@ -49,6 +49,26 @@ const sample = compileScore({
     { id: 1, tick: 1200, page_index: 1, hold_tick: 0, next_id: 0 },
   ],
 });
+for (const type of [1, 2]) {
+  const held = compileScore({ ...sample.raw, note_list: [
+    { ...sample.raw.note_list[0], type },
+    { ...sample.raw.note_list[1], type: 0 },
+  ] });
+  assert.deepEqual(held.soundTimes, [held.notes[1].at, held.notes[0].end + 0.156]);
+  assert.equal(held.nextSound(held.notes[0].at), 0);
+  assert.equal(held.nextSound(held.notes[0].end), 1);
+}
+for (const type of [4, 7]) {
+  assert.equal(nodeAge(type, 1.2), 1.2);
+  assert.equal(nodeAge(type, 40 / 30), Infinity);
+  assert.equal(nodeAge(type, 44 / 30), Infinity);
+}
+assert.equal(nodeAge(9, 1.4), 1.4);
+const fullFrames = Array.from({ length: 13 }, (_, id) => ({
+  id, path: "03 textures/PERFECT_Gold_top_00" + (146 + id) + "_abc_500x500.png",
+}));
+assert.deepEqual(judgmentFrames([...fullFrames].reverse(), [99]), fullFrames.map(f => f.id));
+assert.deepEqual(judgmentFrames([], [99]), [99]);
 assert.equal(sample.position(0.5).bpm, 60);
 assert.equal(sample.position(1.5).index, 1);
 assert.equal(sample.position(2).y, 0.25);

@@ -1,6 +1,6 @@
 import { tint } from "./stageAssets";
 import { stageContext, WebGLStage } from "./gpu";
-import { dragRotation, frameId, holdTileOffset, isClickDrag, noteClips, tileFrame, type Frame } from "./animation";
+import { dragRotation, frameId, holdTileOffset, isClickDrag, nodeAge, noteClips, tileFrame, type Frame } from "./animation";
 import { dragReveal, hitKind, hitMotion, hitSequence, impactTail, judgmentMotion, longRailMotion, longRailTime, ringAngles, type HitKind } from "./effectTiming";
 import { height } from "./performance";
 import { drawBackdrop, drawBounds } from "./scenery";
@@ -194,7 +194,7 @@ export function drawStage(
       ctx.translate(x, y);
       const direction = Math.atan2(dy, dx);
       const scale = radius * 1.94 / artScale.drag;
-      if (strength > 0) {
+      if (strength > 0 && note.type !== 4 && note.type !== 7) {
         ctx.save();
         ctx.rotate(direction + Math.PI / 2);
         ctx.globalCompositeOperation = "lighter";
@@ -669,7 +669,7 @@ export function drawStage(
     const duration = sprites.clips[kind]?.duration ?? 0;
     const magnification = note.type === 7 ? 1.60 : kind === "child" ? 1.42 : kind === "drag" ? 1.94 : 2.25;
     const scale = kind === "flick" ? flickScale(size) : size * magnification / artScale[kind];
-    const elapsed = clipAge(duration, note);
+    const elapsed = nodeAge(note.type, clipAge(duration, note));
     const up = kind === "flick" ? !rising(note) : rising(note);
     if (sprite(kind, elapsed, 0, 0, scale, up, note.type === 7)) {
       ctx.restore();

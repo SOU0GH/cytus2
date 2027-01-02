@@ -154,17 +154,10 @@ def thumbnail(path: Path, target: Path, reuse: bool) -> bool:
     try:
         with TemporaryDirectory(dir=target.parent) as tmp:
             out = Path(tmp) / "thumb.webp"
-            if path.suffix.lower() == ".mp4":
-                subprocess.run(
-                    ["ffmpeg", "-v", "error", "-nostdin", "-ss", "0.8", "-i", str(path),
-                     "-frames:v", "1", "-vf", "scale=368:-2", str(out)], check=True,
-                )
-            else:
-                from PIL import Image
-
-                with Image.open(path) as image:
-                    image.thumbnail((368, 280))
-                    image.save(out, "WEBP", quality=83)
+            subprocess.run(
+                ["ffmpeg", "-v", "error", "-nostdin", "-ss", "0.8", "-i", str(path),
+                 "-frames:v", "1", "-vf", "scale=368:-2", str(out)], check=True,
+            )
             out.replace(target)
         return True
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
@@ -194,7 +187,9 @@ def build(root: Path, cache: Path, songs: dict, covers: dict, extra: set[str]) -
         item = dict(id=i, path=rel, size=path.stat().st_size, src=src, ext=ext, thumb="")
         if packed:
             item["storage"] = rel + ".zip"
-        if ext in {"png", "gif", "mp4"}:
+        if ext in {"png", "gif"}:
+            item["thumb"] = f"/library-data/file/{i}"
+        elif ext == "mp4":
             same = i < len(previous) and previous[i]["path"] == rel and bool(previous[i]["thumb"])
             thumbs.append((item, path, cache / f"{i}.webp", same))
         if ext == "flac":
@@ -214,7 +209,7 @@ def build(root: Path, cache: Path, songs: dict, covers: dict, extra: set[str]) -
                 item["thumb"] = "/media/" + covers[key]["file"]
         entries.append(item)
     results = ordered(make_thumb, thumbs, 384)
-    for _ in progress(results, "生成缩略图", total=len(thumbs)):
+    for _ in progress(results, "生成视频封面", total=len(thumbs)):
         pass
     # If upstream media was not exported, reuse locally generated cover previews.
     fallback = {}

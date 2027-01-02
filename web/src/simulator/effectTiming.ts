@@ -27,9 +27,12 @@ export function hitKind(type: number): HitKind {
 
 // Timing is relative to the chart event, so a seek renders the same frame
 // as playback. The judge strip and the note burst have separate clocks.
+export function judgmentOnset(kind: HitKind) {
+  return kind === "drag" ? 0.225 : kind === "flick" ? 0.175 : 0.156;
+}
+
 export function judgmentMotion(kind: HitKind, age: number) {
-  const onset = kind === "drag" ? 0.225 : kind === "flick" ? 0.175 : 0.156;
-  const elapsed = age - onset;
+  const elapsed = age - judgmentOnset(kind);
   return {
     frameTime: Math.max(0, elapsed * 0.92),
     opacity: smooth(elapsed / 0.043) * (1 - smooth((elapsed - 0.246) / 0.03)),

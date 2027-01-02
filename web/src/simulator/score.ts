@@ -4,6 +4,7 @@ import {
   type EventOrder,
   type Page,
 } from "./performance.ts";
+import { hitKind, judgmentOnset } from "./effectTiming.ts";
 import type { AnimationClip } from "./animation.ts";
 
 export type Descriptor = {
@@ -110,6 +111,11 @@ export function compileScore(raw: ChartData) {
     };
   });
   const byId = new Map(notes.map((n) => [n.id, n]));
+  // Releases can cross other notes. Keep sound scheduling independent
+  // of the chart's start order and the combo completion clock.
+  const soundTimes = [...new Set(notes.map(n =>
+    n.type === 1 || n.type === 2 ? n.end + judgmentOnset(hitKind(n.type)) : n.at
+  ))].sort((a, b) => a - b);
   const completedTimes = notes.map((n) => n.end).sort((a, b) => a - b);
   // A per-prefix end time keeps holds and connected segments alive after a seek.
   let end = -Infinity;
@@ -143,6 +149,8 @@ export function compileScore(raw: ChartData) {
     raw,
     notes,
     byId,
+    soundTimes,
+    nextSound: (time: number) => upper(soundTimes, time, t => t),
     tempo,
     seconds,
     position,

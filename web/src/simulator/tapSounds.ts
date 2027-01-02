@@ -88,13 +88,13 @@ export function useTapSounds(audio: RefObject<HTMLAudioElement | null>, score: S
       if (media.paused || media.ended || media.seeking || media.readyState < 3) return;
       const time = media.currentTime + offset / 1000;
       const rate = media.playbackRate;
-      if (next < 0) next = score.position(time - 0.001).hit;
+      if (next < 0) next = score.nextSound(time - 0.001);
       // Schedule against the audio clock. A chord gets one transient.
-      while (next < score.notes.length) {
-        const at = score.notes[next]!.at;
+      while (next < score.soundTimes.length) {
+        const at = score.soundTimes[next]!;
         const delta = (at - time) / rate;
         if (delta > 0.055) break;
-        do { next++; } while (score.notes[next]?.at === at);
+        next++;
         if (delta < -0.035) continue;
         const source = ctx.createBufferSource();
         source.buffer = buffer;

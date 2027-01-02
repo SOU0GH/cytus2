@@ -60,7 +60,11 @@ def sprite_frames(entries):
                 continue
             match = re.match(r"(.+?)_(\d{5})(?:_|\.|$)", Path(row["path"]).name)
             if match and (key := lookup.get(match[1].lower())):
-                frames[key][int(match[2])] = row["id"]
+                number = int(match[2])
+                if key == "goldJudgment" and row["path"].startswith("12 "):
+                    frames[key].setdefault(number, row["id"])
+                else:
+                    frames[key][number] = row["id"]
     return {key: [seq[n] for n in sorted(seq)] for key, seq in frames.items()}
 
 
