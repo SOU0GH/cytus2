@@ -14,9 +14,13 @@ Output: viewer/public/media/**
   manifest.json               id -> 文件 / 尺寸 / 来源 bundle
                               songSelect: normal / trueEnd 角色选曲媒体
 """
+from tempfile import TemporaryDirectory
 import json, os, re, glob, subprocess, sys, shutil, fnmatch, hashlib
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(ROOT, "..", "tools"))
+from export_pool import ordered
+
 # 仓库根目录（含 base.apk / split_*.apk）就是 cytus2_work 的上级
 APKC = os.path.join(ROOT, "..")
 if not os.path.exists(os.path.join(APKC, "base.apk")):
@@ -633,30 +637,53 @@ def export_audio(manifest):
             continue
         env = UnityPy.load(path)
         clips = [o for o in env.objects if o.type.name == "AudioClip"]
-        for i, o in enumerate(clips, 1):
+        def jobs():
+            # Read Unity objects in one thread; only immutable samples cross threads.
+            for i, obj in enumerate(clips, 1):
+                try:
+                    clip = obj.read()
+                    name = clip.m_Name
+                    samples = clip.samples
+                    if not samples:
+                        continue
+                    (raw,) = samples.values()
+                    safe = re.sub(r"[^0-9A-Za-z._ -]", "_", name).strip() or f"clip{i}"
+                    entry = {
+                        "file": f"audio/{kind}/{safe}.mp3",
+                        "seconds": round(float(getattr(clip, "m_Length", 0.0)), 2),
+                        "channels": getattr(clip, "m_Channels", None),
+                        "hz": getattr(clip, "m_Frequency", None),
+                        "bundle": bundle[:-3],
+                    }
+                    yield i, name, raw, entry
+                except Exception as e:
+                    print(f"  audio FAIL {bundle}: {type(e).__name__} {e}")
+
+        def encode(job):
+            i, name, raw, entry = job
+            wav = os.path.join(tmp, f"{i}.wav")
+            target = os.path.join(tmp, f"{i}.mp3")
             try:
-                clip = o.read()
-                name = clip.m_Name
-                samples = clip.samples
-                if not samples:
-                    continue
-                (fname, raw), = samples.items()
-                wav = os.path.join(TMP, "_tmp.wav")
-                open(wav, "wb").write(raw)
-                safe = re.sub(r"[^0-9A-Za-z._ -]", "_", name).strip() or f"clip{i}"
-                rel = f"audio/{kind}/{safe}.mp3"
-                run(["ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-q:a", "3", os.path.join(OUT, rel)])
-                audio[kind][name] = {
-                    "file": rel,
-                    "seconds": round(float(getattr(clip, "m_Length", 0.0)), 2),
-                    "channels": getattr(clip, "m_Channels", None),
-                    "hz": getattr(clip, "m_Frequency", None),
-                    "bundle": bundle[:-3],
-                }
+                with open(wav, "wb") as stream:
+                    stream.write(raw)
+                run(["ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-q:a", "3", target])
+                return i, name, entry, target
             except Exception as e:
                 print(f"  audio FAIL {bundle}: {type(e).__name__} {e}")
-            if i % 50 == 0:
-                print(f"  {kind} {i}/{len(clips)}")
+            finally:
+                if os.path.exists(wav):
+                    os.remove(wav)
+
+        with TemporaryDirectory(dir=OUT) as tmp:
+            for result in ordered(encode, jobs(), 384):
+                if result is None:
+                    continue
+                i, name, entry, target = result
+                # Publish in clip order even if two names map to the same filename.
+                os.replace(target, os.path.join(OUT, entry["file"]))
+                audio[kind][name] = entry
+                if i % 50 == 0:
+                    print(f"  {kind} {i}/{len(clips)}")
         print(f"{bundle}: {len(audio[kind])} clips")
     manifest["audio"] = audio
 
@@ -674,13 +701,14 @@ def annotate_audio(manifest):
         ).stdout
         entry["hasAudio"] = "audio" in out.split()
 
+    entries = []
     for group in ("videos", "titles"):
-        for entry in (manifest.get(group) or {}).values():
-            annotate(entry)
+        entries.extend((manifest.get(group) or {}).values())
     song_select = manifest.get("songSelect") or {}
     for section in ("normal", "trueEnd"):
-        for entry in (song_select.get(section) or {}).values():
-            annotate(entry)
+        entries.extend((song_select.get(section) or {}).values())
+    for _ in ordered(annotate, entries, 160):
+        pass
     print("audio flags written")
 
 
@@ -712,16 +740,13 @@ def export_ui(manifest):
                     )
 
 
-def main():
-    what = sys.argv[1:] or ["images", "videos", "audio"]
-    if what == ["--staged"]:
-        os.environ["CYTUS2_STAGED"] = "1"
-        what = [*GROUPS, "songCovers", "ui"]
-    os.makedirs(TMP, exist_ok=True)
-    os.makedirs(OUT, exist_ok=True)
-    manifest_path = os.path.join(OUT, "manifest.json")
-    manifest = json.load(open(manifest_path, encoding="utf-8")) if os.path.exists(manifest_path) else {}
+def export_group(kind):
+    manifest = {}
+    export_kinds([kind], manifest)
+    return manifest
 
+
+def export_kinds(what, manifest):
     for kind in what:
         if kind == "ui":
             export_ui(manifest)
@@ -759,6 +784,33 @@ def main():
             export_subtitles(manifest)
         elif kind == "audio":
             export_audio(manifest)
+
+
+def main():
+    what = sys.argv[1:] or ["images", "videos", "audio"]
+    staged = what == ["--staged"]
+    if staged:
+        os.environ["CYTUS2_STAGED"] = "1"
+        what = [*GROUPS, "songCovers", "ui"]
+    os.makedirs(TMP, exist_ok=True)
+    os.makedirs(OUT, exist_ok=True)
+    manifest_path = os.path.join(OUT, "manifest.json")
+    manifest = json.load(open(manifest_path, encoding="utf-8")) if os.path.exists(manifest_path) else {}
+
+    if staged:
+        # Start the long jobs first. Song selection needs the exported videos.
+        kinds = sorted((k for k in what if k not in ("songselect", "audio")),
+                       key=lambda k: k not in ("images", "songCovers", "illustrations"))
+        results = dict(zip(kinds, ordered(export_group, kinds, 1024, processes=True), strict=True))
+        for kind in what:
+            if kind == "songselect":
+                export_song_select(manifest)
+            elif kind == "audio":
+                export_audio(manifest)
+            else:
+                manifest.update(results[kind])
+    else:
+        export_kinds(what, manifest)
     annotate_audio(manifest)
     with open(manifest_path + ".tmp", "w", encoding="utf-8") as stream:
         json.dump(manifest, stream, ensure_ascii=False, indent=1)

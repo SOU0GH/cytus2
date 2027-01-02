@@ -12,6 +12,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 import packed_audio as audio
 from setup_progress import progress
+from export_pool import ordered
 from library_layout import asset_path, category
 from local_library import LIBRARY, ROOT, WORK, safe_name, song_db
 
@@ -74,7 +75,7 @@ def write_file(logical: str, data: bytes) -> None:
         target.write_bytes(data)
 
 
-def export_object(obj, source: Path, songs: dict, archive: ZipFile, compact=False) -> None:
+def export_object(obj, source: Path, songs: dict, records: list, compact=False) -> None:
     kind = obj.type.name
     tap = source.name.lower() == "tapfxsounds.ab" and kind == "AudioClip"
     if kind == "AssetBundle" or (
@@ -82,7 +83,7 @@ def export_object(obj, source: Path, songs: dict, archive: ZipFile, compact=Fals
     ):
         return
     if kind not in {"Sprite", "AudioClip", "VideoClip", "Texture2D", "TextAsset", "Font", "Mesh"}:
-        archive.writestr(f"{kind}/{source.name}/{obj.path_id}.bin", obj.get_raw_data())
+        records.append((f"{kind}/{source.name}/{obj.path_id}.bin", obj.get_raw_data()))
         return
     obj_data = obj.read()
     name = safe_name(obj_data.m_Name or str(obj.path_id))
@@ -142,8 +143,31 @@ def export_object(obj, source: Path, songs: dict, archive: ZipFile, compact=Fals
         write_file(f"11 模型/{base}.obj", obj_data.export().encode())
 
 
-def main() -> None:
+def init_export(songs, compact, library):
+    global _songs, _compact, LIBRARY
+    _songs, _compact, LIBRARY = songs, compact, library
+
+
+def export_source(source):
     import UnityPy
+
+    # Buffer only miscellaneous Unity records. The parent owns objects.zip.
+    records = []
+    errors = 0
+    try:
+        for obj in UnityPy.load(str(source)).objects:
+            try:
+                export_object(obj, source, _songs, records, _compact)
+            except Exception as exc:
+                print(f"{source.name}/{obj.path_id}: {exc}", file=sys.stderr)
+                errors += 1
+    except Exception as exc:
+        print(f"{source.name}: {exc}", file=sys.stderr)
+        errors += 1
+    return records, errors
+
+
+def main() -> None:
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apk", type=Path, action="append", help="Stage local UI and raw resources")
@@ -165,19 +189,12 @@ def main() -> None:
     errors = 0
     temp = dest.with_suffix(".tmp")
     with ZipFile(temp, "w", ZIP_DEFLATED, compresslevel=1) as archive:
-        for index, source in enumerate(progress(sorted(jobs), "导出贴图、音效和模型"), 1):
-            if index % 250 == 0:
-                print(f"[{index}/{len(jobs)}] Unity", flush=True)
-            try:
-                for obj in UnityPy.load(str(source)).objects:
-                    try:
-                        export_object(obj, source, songs, archive, args.compact)
-                    except Exception as exc:
-                        print(f"{source.name}/{obj.path_id}: {exc}", file=sys.stderr)
-                        errors += 1
-            except Exception as exc:
-                print(f"{source.name}: {exc}", file=sys.stderr)
-                errors += 1
+        results = ordered(export_source, sorted(jobs), 768, processes=True,
+                          init=init_export, args=(set(songs), args.compact, LIBRARY))
+        for records, skipped in progress(results, "导出贴图、音效和模型", total=len(jobs)):
+            for name, data in records:
+                archive.writestr(name, data)
+            errors += skipped
     temp.replace(dest)
     print(f"{len(jobs)} inputs, {errors} skipped. Run tools/local_library.py to update the index.")
 

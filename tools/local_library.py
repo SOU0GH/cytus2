@@ -16,6 +16,7 @@ from zipfile import ZipFile
 
 import packed_audio as audio
 from setup_progress import progress
+from export_pool import ordered
 from library_layout import LIBRARY, ROOT, categories, category
 
 AUDIO = "01 曲目音频"
@@ -171,12 +172,19 @@ def thumbnail(path: Path, target: Path, reuse: bool) -> bool:
         return False
 
 
+def make_thumb(job):
+    item, path, target, same = job
+    if thumbnail(path, target, same):
+        item["thumb"] = f"/library-data/thumb/{item['id']}"
+
+
 def build(root: Path, cache: Path, songs: dict, covers: dict, extra: set[str]) -> list:
     cache.mkdir(parents=True, exist_ok=True)
     index = cache / "index.json"
     previous = json.loads(index.read_text("utf-8")) if index.exists() else []
     entries = []
-    for i, (path, rel, src, name) in enumerate(progress(inventory(root), "生成索引和缩略图")):
+    thumbs = []
+    for i, (path, rel, src, name) in enumerate(progress(inventory(root), "生成索引")):
         ext = Path(rel).suffix[1:].lower()
         packed = path.suffix == ".zip" and ext in {"wav", "flac"}
         info = audio.metadata(path) if packed else {}
@@ -188,8 +196,7 @@ def build(root: Path, cache: Path, songs: dict, covers: dict, extra: set[str]) -
             item["storage"] = rel + ".zip"
         if ext in {"png", "gif", "mp4"}:
             same = i < len(previous) and previous[i]["path"] == rel and bool(previous[i]["thumb"])
-            if thumbnail(path, cache / f"{i}.webp", same):
-                item["thumb"] = f"/library-data/thumb/{i}"
+            thumbs.append((item, path, cache / f"{i}.webp", same))
         if ext == "flac":
             key = name.lower()
             if src.lower().startswith("songdata_"):
@@ -206,6 +213,9 @@ def build(root: Path, cache: Path, songs: dict, covers: dict, extra: set[str]) -
             if key in covers:
                 item["thumb"] = "/media/" + covers[key]["file"]
         entries.append(item)
+    results = ordered(make_thumb, thumbs, 384)
+    for _ in progress(results, "生成缩略图", total=len(thumbs)):
+        pass
     # If upstream media was not exported, reuse locally generated cover previews.
     fallback = {}
     for item in entries:

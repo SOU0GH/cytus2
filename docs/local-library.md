@@ -5,6 +5,8 @@
 
 ## Windows 一键安装
 
+导出时按逻辑处理器数和可用内存自动调节并发，最多 8 路。内存紧张时减少新任务，最低单路。在命令提示符中运行 `set CYTUS2_EXPORT_WORKERS=2` 后从同一窗口运行 `Start.cmd` 可限制为最多两路，设为 1 可串行排查。该设置不改变编码质量。
+
 启动器优先检查项目环境、PATH 和 Windows Python 启动器。已有可用环境时跳过安装。缺少运行环境时，输入 **1** 自动补齐，或输入 **2** 查看官网地址并退出，自行安装后重新启动。无人值守可设置环境变量 `CYTUS2_ENV_MODE=auto`，设置为 `manual` 则缺环境时只显示说明。
 
 手动安装请按提示补齐 [Python 3.12+ x64](https://www.python.org/downloads/windows/)、[Node.js 22.12+](https://nodejs.org/en/download)、[pnpm 12.15.0](https://pnpm.io/installation)、[FFmpeg 和 ffprobe](https://ffmpeg.org/download.html)，并加入 PATH。缺少 Python 库时，在项目根目录运行：

@@ -18,14 +18,15 @@ def show(message, final=False):
         print(message, flush=True)
 
 
-def progress(items, label, *, weight=None):
+def progress(items, label, *, weight=None, total=None):
     """Count finished items, including skips, without buffering the data in each file."""
     if not os.environ.get("CYTUS2_PROGRESS"):
         yield from items
         return
-    if not hasattr(items, "__len__"):
-        items = list(items)
-    total = len(items)
+    if total is None:
+        if not hasattr(items, "__len__"):
+            items = list(items)
+        total = len(items)
     if not total:
         return
     total_bytes = sum(map(weight, items)) if weight else 0
