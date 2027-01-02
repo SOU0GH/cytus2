@@ -74,11 +74,14 @@ APK 和 321 个曲包按内容匹配。曲包 ZIP 只提取清单中的文件。
 
 安装窗口显示当前步骤。APK 提取按字节计算进度，同时列出文件数。贴图、曲目和索引等按处理数量计算，每个阶段单独计数。子进程超过 3 秒没有报告进度时会显示已用时间，详细输出见 `.local\oneclick\setup.log`。
 
+APK 和扩展曲包 ZIP 会先请求一个 4 MiB 分段。支持分段时默认从 8 路开始，按实测吞吐量尝试 16 和 32 路。提速不足 5% 时退回上一档。不支持分段、分段异常或限流时回退单路。保留 .local/oneclick 中的 .part 文件即可继续下载。若服务器完全忽略 Range 请求，则只能从头下载。最终仍校验资源完整性。
+
 如需手动换源，可在启动前设置以下环境变量。使用受信任的 HTTPS 镜像。
 
 | 变量 | 用途 |
 | --- | --- |
-| `CYTUS2_THREADS` | 1 至 8 路，设置为 1 可关闭工具包分段下载 |
+| `CYTUS2_THREADS` | 工具包并发 1 至 8 路。显式设置时也作为资源下载的默认上限 |
+| `CYTUS2_DOWNLOAD_THREADS` | 单独设置 APK 和扩展包 ZIP 的并发上限（1 至 32），设为 1 仅单路 |
 | `CYTUS2_UV_MIRROR` | uv 下载镜像根地址，如 `https://pypi.tuna.tsinghua.edu.cn` |
 | `CYTUS2_PYPI` | Python 包索引，如 `https://pypi.tuna.tsinghua.edu.cn/simple` |
 | `UV_PYTHON_INSTALL_MIRROR` | uv 支持的 Python 运行时镜像 |

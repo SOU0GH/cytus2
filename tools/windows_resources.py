@@ -22,6 +22,7 @@ from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_ope
 from zipfile import BadZipFile, ZipFile
 
 from setup_progress import bar, progress, show
+from range_download import try_ranges
 from local_library import bundles
 
 APK_NAME = "Cytus II_5.3.1.apk"
@@ -145,6 +146,9 @@ def transfer(opener, url, part, size, route="DIRECT"):
         with opener.open(Request(url, method="HEAD"), timeout=40):
             pass
         url += "?download=1"
+    start = part.stat().st_size if part.exists() else 0
+    if try_ranges(opener, url, part, size, start):
+        return
     start = part.stat().st_size if part.exists() else 0
     headers = {"Range": f"bytes={start}-"} if start else {}
     with opener.open(Request(url, headers=headers), timeout=100) as response:
