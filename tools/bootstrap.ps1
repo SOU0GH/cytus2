@@ -28,6 +28,7 @@ function Receive-Parts($Source, $Target, $Total, $Count) {
             $start = $i*$length
             $end = [Math]::Min([long]($Total-1), [long]($start+$length-1))
             $params = @('-fsSL','--proto','=https','--connect-timeout','7','--speed-limit','1024','--speed-time','20','--max-time','900')
+            if ($Source.StartsWith('https://api.github.com/')) { $params += @('-H', 'Accept:application/octet-stream') }
             if ($Count -gt 1) { $params += @('--range', "$start-$end", '--max-filesize', ($end-$start+1)) }
             $params += @('-o', ('"'+$part+'"'), ('"'+$Source+'"'))
             $proc = Start-Process -FilePath 'curl.exe' -ArgumentList $params -PassThru -WindowStyle Hidden
@@ -77,11 +78,28 @@ function Get-VerifiedTool([string]$Name, [string[]]$Sources, [string]$Digest) {
     $target = Join-Path $kit $Name
     if ((Test-Path -LiteralPath $target) -and (Get-ToolDigest $target $algorithm) -eq $Digest) { return }
     $temp = "$target.$PID.part"
+    # Only reuse pinned tool archives from nearby copies of this project.
+    $parent = Split-Path $root -Parent
+    if ($parent) {
+        foreach ($dir in (Get-ChildItem -LiteralPath $parent -Directory -Filter 'cytus2*' -ErrorAction SilentlyContinue)) {
+            $cached = Join-Path $dir.FullName ".local\oneclick\$Name"
+            if ($cached -eq $target -or !(Test-Path -LiteralPath $cached -PathType Leaf)) { continue }
+            try {
+                Copy-Item -LiteralPath $cached -Destination $temp -Force
+                if ((Get-ToolDigest $temp $algorithm) -eq $Digest) {
+                    Move-Item -LiteralPath $temp -Destination $target -Force
+                    Write-Host "复用已校验工具：$cached"
+                    return
+                }
+            } catch { Write-Verbose $_ }
+            finally { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
+        }
+    }
     foreach ($source in ($Sources | Select-Object -Unique)) {
         if ($source -notmatch '^https://[^"\s]+$') { continue }
         Write-Host "正在连接 $(([uri]$source).Host)  $Name"
         $headers = @(curl.exe -fsIL --proto '=https' --connect-timeout 6 --max-time 12 $source)
-        if ($LASTEXITCODE -in 5,6,7,28,35,60) { Write-Host "连接失败 (curl $LASTEXITCODE)，切换下载源"; continue }
+        if ($LASTEXITCODE -in 5,6,7,35,60) { Write-Host "连接失败 (curl $LASTEXITCODE)，切换下载源"; continue }
         # Ignore lengths on redirect pages. HEAD may also be unsupported.
         for ($h=$headers.Count-1; $h -ge 0; $h--) {
             if ($headers[$h] -match '^HTTP/') { $headers = @($headers[$h..($headers.Count-1)]); break }
@@ -105,6 +123,22 @@ function Get-VerifiedTool([string]$Name, [string[]]$Sources, [string]$Digest) {
                 Write-Host "$($_.Exception.Message)，尝试下一种下载方式"
             } finally { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
         }
+    }
+    if ($Sources[0] -match '^https://github\.com/([\w.-]+/[\w.-]+)/releases/download/([\w.-]+)/([\w.-]+)$') {
+        $api = "https://api.github.com/repos/$($Matches[1])/releases/tags/$($Matches[2])"
+        $assetName = $Matches[3]
+        Write-Host "尝试 GitHub Releases API  $Name"
+        try {
+            $json = curl.exe -fsSL --proto '=https' --connect-timeout 8 --max-time 20 $api
+            if ($LASTEXITCODE) { throw "curl $LASTEXITCODE" }
+            $asset = ($json -join "`n" | ConvertFrom-Json).assets | Where-Object { $_.name -eq $assetName } | Select-Object -First 1
+            if ($asset.url -notmatch '^https://api\.github\.com/repos/[\w.-]+/[\w.-]+/releases/assets/\d+$') { throw '找不到对应附件' }
+            Receive-Parts $asset.url $temp $asset.size 1
+            if ((Get-ToolDigest $temp $algorithm) -ne $Digest) { throw '文件校验失败' }
+            Move-Item -LiteralPath $temp -Destination $target -Force
+            return
+        } catch { Write-Host "GitHub API 下载失败：$($_.Exception.Message)" }
+        finally { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
     }
     throw "所有下载源均失败。可将校验正确的 $Name 放入 $kit 后重试。"
 }
