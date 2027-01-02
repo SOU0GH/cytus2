@@ -1,203 +1,56 @@
-# Cytus II 剧情阅读器 · 音乐播放器 · 素材库
+<p align="center">
+  <img src="docs/pulse-archive.svg" width="104" alt="Pulse Archive">
+</p>
+<h1 align="center">Pulse Archive</h1>
+<p align="center">Cytus II 非官方本地档案馆</p>
+<p align="center">从一首歌打开谱面，跟着判定线看每个落点。切回剧情时间线，音乐继续播放。</p>
+<p align="center">
+  <a href="https://github.com/SOU0GH/cytus2/releases/latest"><strong>下载 Windows 版</strong></a> ·
+  <a href="docs/local-library.md">安装与故障排查</a> ·
+  <a href="https://github.com/SOU0GH/cytus2/releases">更新日志</a>
+</p>
 
-基于 [kouhe3/cytus2](https://github.com/kouhe3/cytus2) 的本地阅读器。这个分支新增了**音乐播放器**和**素材库**。选一首歌，切回时间线读剧情，或在素材库里查找对应的曲绘，音乐都会继续播放。
+![Keep the torch 的 CHAOS 谱面，右侧可调整音符显示，底部可拖动进度](docs/screenshots/simulator.jpg)
 
-[Windows 一键安装](#windows-一键安装) · [完整导入教程](docs/local-library.md) · [下载本分支源码](https://github.com/SOU0GH/cytus2/archive/refs/heads/feat/local-library-player.zip) · [剧情阅读器预览](#剧情阅读器预览)
+## 三步启动
 
-> 本项目是非官方的本地阅读与看谱工具。运行前请阅读[免责声明](docs/local-library.md#免责声明)，仅在有权使用相关资源时启用自动下载。
+适用于 **Windows 10 / 11 x64**，建议预留 **20 GB** 空间。
 
-## Windows 一键安装
+1. 在[最新发布页](https://github.com/SOU0GH/cytus2/releases/latest)下载文件名以 `Windows-x64.zip` 结尾的启动包，完整解压到可写目录。
+2. 打开 `Cytus2` 文件夹，把已有的 5.3.1 整包 APK 和 `Cytus2_AssetBundles.zip` 放在 `Start.cmd` 旁。已有解压好的曲包也可以直接放入 `AssetBundles` 文件夹。
+3. 双击 **`Start.cmd`**，按提示准备环境。首次解包需要一些时间，浏览器打开后请保留命令窗口。关闭窗口即可停止服务。
 
-1. [下载本分支源码 ZIP](https://github.com/SOU0GH/cytus2/archive/refs/heads/feat/local-library-player.zip)，**全部解压**到可写目录，例如 `D:\Cytus2`。使用 Windows 10/11 x64，建议预留 20 GB。
-2. 双击 **[Start.cmd](Start.cmd)**。脚本直接使用本地 APK 和曲包，默认不计算游戏文件哈希。仅在缺少时，APK 从 5play 下载，扩展曲包从 OneDrive 下载。两个文件都缺少时约需下载 4.56 GB，另需下载工具和依赖。
-3. 等待浏览器自动打开。保留命令窗口，关闭它即可停止。以后仍双击 **Start.cmd**。
+启动包不含游戏资源。缺少资源时脚本会尝试联网下载，默认不校验游戏文件哈希。请仅使用可信且有权使用的资源，详见[免责声明](docs/local-library.md#免责声明)。
 
-旧版更新后运行一次 **Setup.cmd** 即可启用[按需音频与自动清理](docs/local-library.md#音频与磁盘占用)。转换前会逐一验证旧文件能否完整还原。
+## 从哪里开始
 
-已备好文件的用户可把 APK 和 `AssetBundles\` 目录或 `Cytus2_AssetBundles.zip` 放在 `Start.cmd` 旁。使用拆分包或只想用本地资源，请按[本地模式与故障排查](docs/local-library.md#本地模式与故障排查)操作。
+| 听歌与看谱 | 阅读剧情 |
+| --- | --- |
+| ![音乐播放器和曲目列表](docs/screenshots/music-player.jpg) | ![剧情时间线和等级筛选](docs/screenshots/timeline.png) |
+| 搜索曲名或作者，点曲目右侧的 **谱面**，选择难度。拖动波形定位片段，调整速度反复观看。 | 从 **时间线** 按等级或角色筛选 iM 帖子和 OS 日志，也可以按 **Ctrl + K** 搜索。 |
+| **浏览素材** | **查找曲绘** |
+| ![素材库分类](docs/screenshots/library.jpg) | ![在曲绘大图中搜索 neko001](docs/screenshots/library-search.jpg) |
+| 打开 **素材库**，按分类预览图片、音频和视频，选中文件即可下载原件。 | 进入 **曲绘大图**，输入 `neko001` 等角色编号，再用方向键切换图片。 |
 
-## 音乐播放器
+<details>
+<summary>查看更多界面</summary>
 
-| 曲包与播放队列 | 跨页播放 |
-|:--|:--|
-| ![音乐播放器选中 AssetBundles，底部显示正在播放的曲目和进度](docs/screenshots/music-player.jpg) | ![切回剧情时间线后，底部播放栏继续播放同一首歌](docs/screenshots/music-timeline.jpg) |
-| 在 `/music` 按曲名、作者、编号或曲包筛选。点 **AssetBundles** 单独查看额外导入的音轨。 | 进入时间线、角色页或素材库，底部仍可暂停、切歌、拖动进度和调整音量。 |
+| 角色档案 | iM 帖子 |
+| --- | --- |
+| ![PAFF 角色档案](docs/screenshots/character.png) | ![新曲发表](docs/screenshots/im.png) |
+| **OS 聊天** | **剧情分支** |
+| ![OS 聊天记录](docs/screenshots/os-chat.png) | ![分支路线](docs/screenshots/branch.png) |
+| **跨页播放** | **选曲背景** |
+| ![阅读时使用底部播放栏](docs/screenshots/music-timeline.jpg) | ![选曲背景影片](docs/screenshots/songselect.png) |
 
-- **播放与收藏**　从列表或曲目详情页开始播放。可以按筛选结果顺序播放、随机播放或单曲循环。点 ♡ 收藏，收藏记录保存在当前浏览器中。
-- **导入与导出**　从本机曲包提取音轨，保留同曲的不同版本。列表右侧的下载按钮可以保存本地 FLAC 文件。
+</details>
 
-## 素材库
+## 更新与迁移
 
-| 分类总览 | 曲绘搜索 |
-|:--|:--|
-| ![素材库的 13 个分类及文件数、容量和缩略图](docs/screenshots/library.jpg) | ![在曲绘大图中搜索 neko001，按网格浏览结果](docs/screenshots/library-search.jpg) |
-| 在 `/library` 查看分类封面、文件数和占用空间。支持曲绘、贴图、音效、影片、字体、模型等分类。 | 进入「曲绘大图」，输入 `neko001` 即可筛选对应曲绘。还可按子目录、文件格式和大小查找。 |
+关闭服务后，将新版 `Cytus2` 文件夹内的内容合并到原目录，再运行 `Start.cmd`。保留原有素材和缓存，通常无需重新解包。
 
-点击缩略图可预览图片、音视频和部分文本，使用左右方向键切换文件。预览窗口提供复制相对路径和下载原文件的入口。
+首次成功启动后，可以移走根目录的 APK 和扩展曲包 ZIP。**请保留项目内部的 `.flac.zip` 和 `.wav.zip`**，播放器仍需读取它们。
 
-以上截图来自一次 Cytus II 5.3.1 本地导入，包含 **13 个分类、8,391 个文件**。其中 **740 条音轨**由 406 条内置音轨和 334 条额外音轨组成。实际数量取决于游戏版本和本地输入。
+---
 
-## 剧情阅读器预览
-
-下面是 `web/` 在本地 `build/` 投影上的实际界面（1440×1000，简体中文，
-经 Edge DevTools 协议截取）。截图里的插画与影片来自本地导出的游戏媒体；
-媒体本身仍按 §5 的规则留在库外。
-
-| 界面 | 界面 |
-|:--:|:--:|
-| ![时间线](docs/screenshots/timeline.png) | ![iM 帖子](docs/screenshots/im.png) |
-| **时间线** `/timeline`：824 条 iM 帖子与 OS 日志按阅读顺序排列，右栏是等级门槛、类型、档位与账户筛选 | **iM 帖子** `/im/P0101`：插画附件、正文与 21 条回复，右栏保留赞数、回复数与来源 |
-| ![角色档案](docs/screenshots/character.png) | ![OS 手机聊天](docs/screenshots/os-chat.png) |
-| **角色档案** `/character/paff001`：立绘、全灭结局变体与按版本排序的 OS 日志，右栏是 IM 入口 | **OS 手机聊天** `/os/nos021`：`##json=msgs` 记录按消息侧渲染成聊天，带头像、时间和表情 |
-| ![分支 OS](docs/screenshots/branch.png) | ![选曲界面媒体](docs/screenshots/songselect.png) |
-| **分支 OS** `/branch`：列是位置、行是分支，`LinkedFileIds` 连线按直角折线路由 | **选曲界面媒体** `/extras/songselect`：36 段普通选曲背景按曲包分组，14 个真结局场景按游戏内顺序排列，影片不自动播放 |
-
-## 项目结构
-
-剧情数据库由 Android 版 Cytus II 本地数据生成，包含实体、关系和多语言正文。下方沿用上游 5.3.0 分包流程。使用单个 APK 时请参阅[本分支导入教程](docs/local-library.md)。
-
-```
-.
-├── tools/local_library.py  曲目导入和素材索引
-├── tools/library_assets.py 补充素材导出
-├── tools/cytus2db/         canonical DB 构建与 wiki 导出（Python 包）
-├── schema/                 手写 JSON Schema（实体 / 边）
-├── tests/                  管线验收测试
-├── wiki/                   wiki profile 与站点标题快照
-├── web/                    Vite + React 本地 SPA（唯一阅读入口）
-├── cytus2_work/            APK 解包 / 文本提取 / 逆向辅助脚本（Python）
-├── viewer/                 旧阅览器（已冻结，不参与构建、不产出数据）
-├── docs/adr/               架构决策
-└── docs/screenshots/       README 预览截图
-```
-
-## 1. 准备
-
-| 依赖 | 说明 |
-|:--|:--|
-| Python 3.12+ / uv | canonical DB 构建与 wiki 导出；解包脚本另需 `UnityPy`、`Pillow`，反编译辅助脚本需 `capstone` |
-| pnpm + Node 20+ | 本地 SPA（`web/`） |
-| ffmpeg | 逆向辅助（音频指纹比对）与旧媒体归档 |
-| Il2CppDumper | 产出 `dump.cs` / `script.json` / `stringliteral.json`，供 `il2cpp_probe.py` 使用 |
-
-把游戏数据放到仓库根目录：`base.apk`、`split_assets_pack_1.apk`、`split_assets_pack_2.apk`、
-`split_base_assets.apk`、`split_config.arm64_v8a.apk`。脚本默认从**上一级目录**或根目录找 APK。
-
-```bash
-uv sync                                    # cytus2db + UnityPy
-uv pip install pillow capstone numpy       # 解包 / 反编译 / 音频比对辅助脚本
-```
-
-## 2. 管线（按顺序）
-
-```bash
-# 2.1 文本：把 assets/assetpack/*.ab 里的 TextAsset 全部 dump 成 cytus2_work/text/**
-cd cytus2_work
-uv run --project .. python dump_all.py
-cd ..
-
-# 2.2 canonical DB：实体 / 边 / SQLite / SPA 投影（全部写到 build/）
-uv run python -m cytus2db build --out build/ --input cytus2_work
-#   build/db/*.jsonl     实体与 edges.jsonl
-#   build/db.sqlite      查询索引（FTS5 全文表 search）
-#   build/spa/data.json  SPA 投影（web/ 的唯一数据来源）
-#   build/text/*.jsonl   各家族本地正文库（实体只持有 text_ref）
-
-# 2.3 wiki 导出与校验（可选）
-uv run python tools/wiki_snapshot.py --out wiki/snapshot    # 本地刷新站点快照
-uv run python -m cytus2db render --out build/wiki --patches
-uv run python -m cytus2db verify
-```
-
-`--input` 指向解包目录（默认读 `$CYTUS2_WORK`，未设置时用本机解包路径）；
-`build/` 完全由管线重建，`--clean` 会先清空 `db/`、`db.sqlite` 与 `spa/`。
-
-没有机器人账户时先用小批量审阅，人工确认后再谈批量：
-
-```bash
-uv run python -m cytus2db render --out build/wiki --patches \
-  --batch wiki/batches/example-5.txt
-# → build/wiki/review/example-5.md
-```
-
-`--batch` 接受文件（每行一个标题或实体 id）或逗号分隔的列表，选出 3–10 页；
-可用 `--type character|song|im_post|os_log|oa_document` 过滤。该模式只读本地
-`pages.json`，只写 `review/<batch>.md`，不会生成 `pages/`、`patches/` 或
-`report.json`，也不调用任何写接口。缓存缺失或需要站内最新值时，用
-`--fetch-selected` 只抓取选中页（`action=query`），绝不刷新整站。
-
-`wiki/snapshot/` 里只有 `titles.json` 与 `template_params.json` 入库；
-`pages.json`（登录站页面正文与模板参数）是**本地缓存**，被 `.gitignore` 忽略，
-由上面的 `wiki_snapshot.py` 刷新。`render --patches` 需要它来比对参数，
-缺少时会报错并提示刷新；没有它时 `verify` 仍校验红链与分类，只是把
-patch 目标检查标记为 `unavailable`。
-
-SQLite 的 `search` 表是 `build/text/*.jsonl` 的 FTS5 索引（JSONL 仍是源），
-例如：
-
-```bash
-sqlite3 build/db.sqlite \
-  "SELECT ref, lang, snippet(search, 3, '[', ']', '…', 12) \
-   FROM search WHERE search MATCH 'Paff' AND lang = 'zh-Hans' \
-   ORDER BY rank LIMIT 20;"
-```
-
-`render` 还会写 `build/wiki/uploads.json`：收集页面里所有 `[[File:…]]`，
-站内已有同名文件时沿用站点拼写（`status=existing`），否则列为待上传
-（`status=missing`）。`verify` 不把 `File:` 链接当红链，但会报告清单缺口。
-
-## 3. 本地 SPA（`web/`）
-
-```bash
-cd web
-pnpm install
-pnpm dev       # http://127.0.0.1:5190
-pnpm typecheck
-pnpm build
-```
-
-`pnpm dev` 在 `build/spa/data.json` 缺失时会尝试自行跑 `python -m cytus2db build`；
-更稳妥的做法是先执行 §2.2。路由、搜索、语言切换与冒烟测试见 `web/README.md`。
-SPA 只读 `build/`：不引用 `viewer/`，也不读取 `viewer/public/data/`。
-
-## 4. 逆向辅助
-
-`libil2cpp.so` 这类大库不需要开 IDA 也能问「这个分支为什么走这条路」：
-
-```bash
-cd cytus2_work
-
-# 先跑 Il2CppDumper，并把 dump.cs 解析成地址表（一次性）
-#   产出 cytus2_work/rva_map.json（不入库）
-
-uv run --project .. python il2cpp_probe.py 0x228D508        # 反汇编 + 解析 adrp/ldr 槽位（TypeInfo / 字符串字面量）
-uv run --project .. python il2cpp_probe.py EndPlayEvent2    # 按 dump.cs 方法名找地址
-
-# 「这段影片的 BGM 是哪首」
-uv run --project .. python audio_match.py path/to/video.mp4 --songs
-```
-
-已用这套方法固化的结论（见 `viewer/README.md` 的「数据与逆向结论」，该文档已归档）：
-
-- 结场动画（`video_endplay_*`）本身无音轨，声音是同时播放的曲目；`songdata_<曲>.ab` 里有 AudioClip；
-- 终战 `FinalBossStage_1` / `_2` 由 `IsFirstGamePlayCutsceneHit` 分流——即玩家之前是否**回应过 PAFF**，
-  对应前置过场 `ClickOneNoteForPaffCutscene` / `ClickZeroNoteForPaffCutscene`；
-- 备份数据库影片条目的 BGM 顺着条件查：`os:<id>` → 该 OS 记录的 `bgm` 块。
-
-## 5. 为什么资产不进库
-
-- APK 约 3.8 GB；导出的媒体约 1.4 GB；剧情文本 JSON 约 17 MB。
-- 这些都能由脚本确定性重建，进库只会让仓库失去可维护性。
-- 媒体与文本仅用于本地阅读与研究，请自行确认所在地区的合规要求。
-
-## 6. 旧 viewer（冻结）
-
-`viewer/` 是迁移前的 hash 路由阅览器，现已冻结：不再接收功能、数据或文档更新，
-不再参与构建，也不再产出数据。它引用的旧数据文件位于 `viewer/public/data/`
-（`index.json`、`content.<lang>.{im,os,extra}.json`、`songs.json`、`story-events.json`、
-`subs-index.json`、`endplay.json`），由 `cytus2_work/export_*.py` 手动运行生成。
-这些文件**不再由 canonical DB 管线写入，也不被 `web/` 读取**，并继续被 `.gitignore` 忽略；
-`viewer/public/data/` 不再是任何受支持的构建目标。
-
-旧前端源码与导出脚本仅作历史存档保留；运行它们属于复现旧版，不属于当前管线。
-旧版启动方式、数据结构与逆向记录见 `viewer/README.md`。
+基于 [kouhe3/cytus2](https://github.com/kouhe3/cytus2) 开发。Cytus II 及相关游戏素材的权利归各自权利人所有。
