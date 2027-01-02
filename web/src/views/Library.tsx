@@ -13,6 +13,28 @@ type Item = {
   size: number;
   thumb: string;
 };
+const video = (item: Item) => item.ext === "mp4" || item.ext === "webm";
+
+function LibraryThumb({ item }: { item: Item }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry?.isIntersecting) return;
+      observer.disconnect();
+      element.src = "/library-data/file/" + item.id;
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [item.id]);
+  if (!video(item)) return <img loading="lazy" src={item.thumb} alt="" />;
+  return <video ref={ref} muted playsInline preload="metadata" aria-hidden="true"
+    onLoadedMetadata={({ currentTarget: el }) => {
+      el.currentTime = Math.min(0.8, el.duration / 2) || 0;
+    }} />;
+}
+
 const bytes = (n: number) => {
   const k = Math.min(3, Math.floor(Math.log10(Math.max(1, n)) / 3));
   return (
@@ -173,7 +195,7 @@ export function Library() {
     }
     return [...map].map(([key, list]) => {
       const id = key.slice(0, 2);
-      const pics = list.filter((f) => f.thumb);
+      const pics = list.filter((f) => f.thumb || video(f));
       const art = pics.filter((f) => artwork[id]?.test(file(f)));
       return {
         id,
@@ -330,7 +352,7 @@ export function Library() {
                     {hero ? (
                       <div className="lb-art">
                         {g.art.map((f) => (
-                          <img key={f.id} src={f.thumb} alt="" />
+                          <LibraryThumb key={f.id} item={f} />
                         ))}
                       </div>
                     ) : (
@@ -373,8 +395,8 @@ export function Library() {
                 onClick={() => select((page - 1) * pageSize + j)}
               >
                 <div className="lb-pic">
-                  {f.thumb ? (
-                    <img loading="lazy" src={f.thumb} alt="" />
+                  {f.thumb || video(f) ? (
+                    <LibraryThumb item={f} />
                   ) : (
                     <b>{f.ext.toUpperCase() || "BIN"}</b>
                   )}

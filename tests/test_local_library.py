@@ -95,3 +95,13 @@ def test_ui_split_streams_and_raw_resources(tmp_path: Path) -> None:
     assert (ui / "sharedassets0.assets").read_bytes() == b"ab"
     assert [f.name for f in root.rglob("*") if f.is_file()] == ["animation.gif"]
     assert not (tmp_path / "outside").exists()
+
+
+def test_video_index_needs_no_generated_poster(tmp_path):
+    folder = tmp_path / "library/04 videos"
+    folder.mkdir(parents=True)
+    (folder / "clip.mp4").write_bytes(b"local")
+    cache = tmp_path / "cache"
+    rows = build(folder.parent, cache, {}, {}, set())
+    assert rows[0]["ext"] == "mp4" and rows[0]["thumb"] == ""
+    assert not list(cache.glob("*.webp"))

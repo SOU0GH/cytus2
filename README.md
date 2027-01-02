@@ -9,7 +9,7 @@
 ## Windows 一键安装
 
 1. [下载本分支源码 ZIP](https://github.com/SOU0GH/cytus2/archive/refs/heads/feat/local-library-player.zip)，**全部解压**到可写目录，例如 `D:\Cytus2`。使用 Windows 10/11 x64，建议预留 20 GB。
-2. 双击 **[Start.cmd](Start.cmd)**。脚本会在本地检查 5.3.1 APK 和 321 个扩展曲包文件，缺失或校验不通过时，APK 从 5play 下载，扩展曲包从 OneDrive 下载。两个文件都缺少时约需下载 4.56 GB，另需下载工具和依赖。
+2. 双击 **[Start.cmd](Start.cmd)**。脚本直接使用本地 APK 和曲包，默认不计算游戏文件哈希。仅在缺少时，APK 从 5play 下载，扩展曲包从 OneDrive 下载。两个文件都缺少时约需下载 4.56 GB，另需下载工具和依赖。
 3. 等待浏览器自动打开。保留命令窗口，关闭它即可停止。以后仍双击 **Start.cmd**。
 
 旧版更新后运行一次 **Setup.cmd** 即可启用[按需音频与自动清理](docs/local-library.md#音频与磁盘占用)。转换前会逐一验证旧文件能否完整还原。
@@ -58,7 +58,7 @@
 
 ```
 .
-├── tools/local_library.py  曲目导入、素材索引与缩略图
+├── tools/local_library.py  曲目导入和素材索引
 ├── tools/library_assets.py 补充素材导出
 ├── tools/cytus2db/         canonical DB 构建与 wiki 导出（Python 包）
 ├── schema/                 手写 JSON Schema（实体 / 边）

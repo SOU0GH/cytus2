@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import os
 import re
@@ -16,7 +17,6 @@ from zipfile import ZipFile
 
 import packed_audio as audio
 from setup_progress import progress
-from export_pool import ordered
 from library_layout import LIBRARY, ROOT, categories, category
 
 AUDIO = "01 曲目音频"
@@ -26,7 +26,22 @@ EXTRA = ROOT / "AssetBundles"
 MEDIA = Path(os.environ.get("CYTUS2_MEDIA_DIR", ROOT / "viewer/public/media"))
 
 
-def prepare_apk(apk: Path, dest: Path) -> int:
+def stage_copy(archive, members, temp, target, hashes):
+    """Hash bytes as extracted, so cleanup need not inflate the APK again."""
+    digest = hashlib.sha256() if hashes is not None else None
+    with temp.open("xb") as out:
+        for member in members:
+            with archive.open(member) as src:
+                while data := src.read(1024 * 1024):
+                    out.write(data)
+                    if digest is not None:
+                        digest.update(data)
+    temp.replace(target)
+    if digest is not None:
+        hashes[target] = digest.digest()
+
+
+def prepare_apk(apk: Path, dest: Path, hashes=None) -> int:
     """Copy flat asset-pack bundles only, never arbitrary archive members."""
     dest.mkdir(parents=True, exist_ok=True)
     count = 0
@@ -38,9 +53,7 @@ def prepare_apk(apk: Path, dest: Path) -> int:
             if not target.exists():
                 with TemporaryDirectory(dir=dest) as staging:
                     tmp = Path(staging) / "bundle"
-                    with archive.open(item) as src, tmp.open("xb") as out:
-                        shutil.copyfileobj(src, out)
-                    tmp.replace(target)
+                    stage_copy(archive, [item], tmp, target, hashes)
             count += 1
     return count
 
@@ -67,7 +80,7 @@ def safe_name(name: str) -> str:
     return re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip()[:98].strip(". ") or "_"
 
 
-def export_song(source: str, bundle: Path, songs: dict, library: Path, compact=False) -> int:
+def export_song(source: str, bundle: Path, songs: dict, library: Path, compact=False, charts=None, flags=None) -> int:
     import UnityPy
 
     key = source[9:-3].lower()
@@ -75,7 +88,15 @@ def export_song(source: str, bundle: Path, songs: dict, library: Path, compact=F
     folder = category(library, AUDIO) / safe_name(key.split("_")[0])
     folder.mkdir(parents=True, exist_ok=True)
     count = 0
-    for obj in UnityPy.load(str(bundle)).objects:
+    objects = list(UnityPy.load(str(bundle)).objects)
+    if charts:
+        from chart_library import export_objects
+        # The chart indexer still retries missing or invalid charts independently.
+        try:
+            export_objects(objects, charts, CACHE / "charts", flags)
+        except Exception as exc:
+            print(f"{source}: 谱面留待索引阶段重试：{exc}", file=sys.stderr)
+    for obj in objects:
         if obj.type.name != "AudioClip":
             continue
         clip = obj.read()
@@ -148,35 +169,10 @@ def inventory(root: Path):
             yield files[rel], rel, src, name
 
 
-def thumbnail(path: Path, target: Path, reuse: bool) -> bool:
-    if reuse and target.is_file() and target.stat().st_mtime_ns >= path.stat().st_mtime_ns:
-        return True
-    try:
-        with TemporaryDirectory(dir=target.parent) as tmp:
-            out = Path(tmp) / "thumb.webp"
-            subprocess.run(
-                ["ffmpeg", "-v", "error", "-nostdin", "-ss", "0.8", "-i", str(path),
-                 "-frames:v", "1", "-vf", "scale=368:-2", str(out)], check=True,
-            )
-            out.replace(target)
-        return True
-    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
-        print(f"Thumbnail skipped: {path.name}: {exc}", file=sys.stderr)
-        return False
-
-
-def make_thumb(job):
-    item, path, target, same = job
-    if thumbnail(path, target, same):
-        item["thumb"] = f"/library-data/thumb/{item['id']}"
-
-
 def build(root: Path, cache: Path, songs: dict, covers: dict, extra: set[str]) -> list:
     cache.mkdir(parents=True, exist_ok=True)
     index = cache / "index.json"
-    previous = json.loads(index.read_text("utf-8")) if index.exists() else []
     entries = []
-    thumbs = []
     for i, (path, rel, src, name) in enumerate(progress(inventory(root), "生成索引")):
         ext = Path(rel).suffix[1:].lower()
         packed = path.suffix == ".zip" and ext in {"wav", "flac"}
@@ -189,9 +185,6 @@ def build(root: Path, cache: Path, songs: dict, covers: dict, extra: set[str]) -
             item["storage"] = rel + ".zip"
         if ext in {"png", "gif"}:
             item["thumb"] = f"/library-data/file/{i}"
-        elif ext == "mp4":
-            same = i < len(previous) and previous[i]["path"] == rel and bool(previous[i]["thumb"])
-            thumbs.append((item, path, cache / f"{i}.webp", same))
         if ext == "flac":
             key = name.lower()
             if src.lower().startswith("songdata_"):
@@ -208,9 +201,6 @@ def build(root: Path, cache: Path, songs: dict, covers: dict, extra: set[str]) -
             if key in covers:
                 item["thumb"] = "/media/" + covers[key]["file"]
         entries.append(item)
-    results = ordered(make_thumb, thumbs, 384)
-    for _ in progress(results, "生成视频封面", total=len(thumbs)):
-        pass
     # If upstream media was not exported, reuse locally generated cover previews.
     fallback = {}
     for item in entries:
@@ -231,6 +221,7 @@ def main() -> int:
     parser.add_argument("--apk", type=Path, action="append", help="Stage .ab files in cytus2_work/ab")
     parser.add_argument("--import-songs", action="store_true", help="Convert local AudioClips to FLAC")
     parser.add_argument("--compact", action="store_true", help="Store original FMOD banks for on-demand playback")
+    parser.add_argument("--with-charts", action="store_true", help="Read charts alongside audio")
     args = parser.parse_args()
     for path in args.apk or []:
         print(f"{path.name}: {prepare_apk(path, WORK / 'ab')} bundles")
@@ -241,20 +232,34 @@ def main() -> int:
     covers = json.loads(manifest.read_text("utf-8")).get("songCovers", {}) if manifest.exists() else {}
     extra = dict(bundles(EXTRA))
     errors = 0
+    flags = {}
     if args.import_songs:
         if not shutil.which("ffmpeg"):
             parser.error("ffmpeg is required on PATH")
         sources = dict(bundles(WORK / "ab")) | dict(bundles(WORK / "media_bundles")) | extra
+        charts = {}
+        if args.with_charts:
+            from chart_library import chart_key
+            (CACHE / "charts").mkdir(exist_ok=True, parents=True)
+            with (ROOT / "build/db/chart.jsonl").open(encoding="utf-8") as stream:
+                for row in map(json.loads, stream):
+                    pair = chart_key(row)
+                    if pair:
+                        song, key = pair
+                        charts.setdefault(f"songdata_{song}.ab", set()).add(key)
         for number, (source, path) in enumerate(progress(sources.items(), "导入曲目"), 1):
             if number % 25 == 0:
                 print(f"[{number}/{len(sources)}] FLAC", flush=True)
             try:
-                print(f"{source}: {export_song(source, path, songs, LIBRARY, args.compact)}")
+                print(f"{source}: {export_song(source, path, songs, LIBRARY, args.compact, charts.get(source), flags)}")
             except Exception as exc:
                 print(f"{source}: {exc}", file=sys.stderr)
                 errors += 1
     entries = build(LIBRARY, CACHE, songs, covers, {name.lower() for name in extra})
     print(f"{len(entries)} files, {sum(e['ext'] == 'flac' for e in entries)} tracks, {errors} errors")
+    if args.with_charts and not errors:
+        import chart_library
+        chart_library.main(flags)
     return int(errors > 0)
 
 

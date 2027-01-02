@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import re
 import shutil
 import sys
@@ -14,8 +15,11 @@ import packed_audio as audio
 from setup_progress import progress
 from export_pool import ordered
 from library_layout import asset_path, category
-from local_library import LIBRARY, ROOT, WORK, safe_name, song_db
+from local_library import LIBRARY, ROOT, WORK, safe_name, song_db, stage_copy
 
+MEDIA_ONLY = ("osattachments_", "imattachments_", "video_story_",
+               "video_endplay_", "video_songselect_", "video_title_", "video_trueend_",
+               "video_oasystem_", "illustration_", "broken_illustration_")
 UI = WORK / "uidata"
 RAW = "09 其他原始数据"
 UNITY = re.compile(
@@ -24,7 +28,7 @@ UNITY = re.compile(
 )
 
 
-def stage(apk: Path, ui: Path, library: Path) -> None:
+def stage(apk: Path, ui: Path, library: Path, hashes=None) -> None:
     """Collect Unity streams and simple resources. Reject unsafe archive paths."""
     parts = {}
     with ZipFile(apk) as z:
@@ -61,11 +65,7 @@ def stage(apk: Path, ui: Path, library: Path) -> None:
                 continue
             with TemporaryDirectory(dir=ui) as staging:
                 temp = Path(staging) / "part"
-                with temp.open("xb") as out:
-                    for _, name in sorted(chunks):
-                        with z.open(name) as src:
-                            shutil.copyfileobj(src, out)
-                temp.replace(target)
+                stage_copy(z, [name for _, name in sorted(chunks)], temp, target, hashes)
 
 
 def write_file(logical: str, data: bytes) -> None:
@@ -159,9 +159,13 @@ def export_source(source):
             try:
                 export_object(obj, source, _songs, records, _compact)
             except Exception as exc:
+                if getattr(exc, "errno", None) == errno.ENOSPC:
+                    raise
                 print(f"{source.name}/{obj.path_id}: {exc}", file=sys.stderr)
                 errors += 1
     except Exception as exc:
+        if getattr(exc, "errno", None) == errno.ENOSPC:
+            raise
         print(f"{source.name}: {exc}", file=sys.stderr)
         errors += 1
     return records, errors
@@ -178,9 +182,7 @@ def main() -> None:
     songs = song_db(ROOT / "build/db/song.jsonl")
     jobs = [p for p in UI.glob("*") if p.is_file() and p.suffix not in {".resS", ".resource"}]
     # Avoid duplicating story images and cutscenes handled by the main exporter.
-    handled = ("songdata_", "osattachments_", "imattachments_", "video_story_",
-               "video_endplay_", "video_songselect_", "video_title_", "video_trueend_",
-               "video_oasystem_", "illustration_", "broken_illustration_")
+    handled = ("songdata_", *MEDIA_ONLY)
     jobs.extend(p for p in (WORK / "ab").glob("*.ab") if not p.name.startswith(handled))
     if not jobs:
         parser.error("No staged files. Supply --apk or populate cytus2_work/uidata first.")

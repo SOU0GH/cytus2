@@ -39,6 +39,7 @@ def env(tmp_path, monkeypatch):
         return path
 
     monkeypatch.setattr(wr, "download", download)
+    monkeypatch.setattr(wr, "PACK_SIZE", len(make_pack()))
     monkeypatch.setattr(wr, "APK_SIZE", len(APK))
     monkeypatch.setattr(wr, "APK_SHA", spec(APK)[1])
     monkeypatch.setattr(wr, "PACKS", {SONG: spec(DATA)})
@@ -69,7 +70,7 @@ def test_wrong_apk_preserved_and_valid_unity_cache_reused(env):
     cache = root / "AssetBundles" / SONG / "hash.ab"
     cache.parent.mkdir(parents=True)
     cache.write_bytes(DATA)
-    assert wr.ensure_resources(root, kit).read_bytes() == APK
+    assert wr.ensure_resources(root, kit, verify=True).read_bytes() == APK
     assert calls == [wr.APK_NAME]
     assert next((kit / "backups").glob("*/*.apk")).read_bytes() == wrong
     assert cache.read_bytes() == DATA
@@ -84,7 +85,7 @@ def test_bad_local_pack_replaced_without_touching_other_files(env):
     (folder / SONG).write_bytes(b"old")
     other = folder / "songdata_extra.ab"
     other.write_bytes(b"other")
-    wr.ensure_resources(root, kit)
+    wr.ensure_resources(root, kit, verify=True)
     assert calls == [wr.PACK_NAME]
     assert (folder / SONG).read_bytes() == DATA
     assert next((kit / "backups").glob("*/*.ab")).read_bytes() == b"old"
@@ -97,7 +98,7 @@ def test_bad_download_does_not_overwrite(env, monkeypatch):
     apk.write_bytes(b"old")
     monkeypatch.setattr(wr, "APK_SHA", "0" * 64)
     with pytest.raises(ValueError, match="校验失败"):
-        wr.ensure_resources(root, kit)
+        wr.ensure_resources(root, kit, verify=True)
     assert apk.read_bytes() == b"old"
     assert not list(kit.glob("*.part"))
 
@@ -197,3 +198,40 @@ def test_route_failover_preserves_partial(monkeypatch, tmp_path):
     monkeypatch.setattr(wr, "transfer", transfer)
     assert wr.download(tmp_path, "file", wr.APK_URL, 6).read_bytes() == b"abcdef"
     assert seen == ["DIRECT", "http://localhost:1234"]
+
+def test_local_inputs_skip_hashing_and_leave_parts(env, monkeypatch):
+    root, kit, calls = env
+    apk = root / "mine.apk"
+    apk.write_bytes(b"local")
+    (root / "songs.zip").write_bytes(make_pack(b"custom"))
+    part = kit / (wr.APK_NAME + ".part")
+    part.write_bytes(b"unfinished")
+    monkeypatch.setattr(wr, "matches", lambda *args: pytest.fail("unexpected hash"))
+    assert wr.ensure_resources(root, kit) == apk
+    assert (root / "AssetBundles" / SONG).read_bytes() == b"custom"
+    assert wr.ensure_resources(root, kit) == apk
+    assert part.read_bytes() == b"unfinished" and not calls
+
+
+def test_partial_files_not_local_inputs(env):
+    root, kit, calls = env
+    for name in ("test.apk.part", "test.part.apk", "test.zip.part", "test.part.zip"):
+        (root / name).write_bytes(b"incomplete")
+    wr.ensure_resources(root, kit)
+    assert calls == [wr.APK_NAME, wr.PACK_NAME]
+
+def test_default_download_no_hash(env, monkeypatch):
+    root, kit, calls = env
+    monkeypatch.setattr(wr, "matches", lambda *args: pytest.fail("unexpected digest"))
+    assert wr.ensure_resources(root, kit).read_bytes() == APK
+    assert (root / "AssetBundles" / SONG).read_bytes() == DATA
+    assert not (kit / "verified.json").exists()
+
+
+def test_truncated_download_not_promoted(env, monkeypatch):
+    root, kit, calls = env
+    monkeypatch.setattr(wr, "APK_SIZE", len(APK) + 1)
+    with pytest.raises(OSError, match="保留断点"):
+        wr.ensure_resources(root, kit)
+    assert not (root / wr.APK_NAME).exists()
+    assert (kit / (wr.APK_NAME + ".part")).read_bytes() == APK

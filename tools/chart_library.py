@@ -92,7 +92,11 @@ def write_atomic(path: Path, text: str):
 def export_bundle(path, targets, output):
     import UnityPy
 
-    for obj in UnityPy.load(str(path)).objects:
+    export_objects(UnityPy.load(str(path)).objects, targets, output)
+
+
+def export_objects(objects, targets, output, flags=None):
+    for obj in objects:
         if obj.type.name != "TextAsset":
             continue
         asset = obj.read()
@@ -105,9 +109,19 @@ def export_bundle(path, targets, output):
                 and data.get("tempo_list") and isinstance(data.get("note_list"), list)):
             raise ValueError(f"Invalid chart {name}")
         write_atomic(output / (name + ".json"), raw)
+        if flags is not None:
+            flags[name] = special_chart(data)
 
 
-def build_charts(sources: dict, rows: list, entries: list, output: Path, animations=None):
+def chart_key(row):
+    song = row["song_id"].removeprefix("song/").lower()
+    diff = row["difficulty"]
+    if re.fullmatch(r"[a-z0-9_]+", song) and diff in DIFFICULTIES:
+        return song, f"{song}_{DIFFICULTIES.index(diff)}"
+
+
+def build_charts(sources: dict, rows: list, entries: list, output: Path, animations=None, flags=None):
+    flags = flags or {}
     output.mkdir(parents=True, exist_ok=True)
     tracks = {Path(f["path"]).stem.split(" - ")[0].lower(): f["id"]
               for f in entries if f["ext"] == "flac"}
@@ -115,12 +129,12 @@ def build_charts(sources: dict, rows: list, entries: list, output: Path, animati
     missing = []
     charts = {}
     for row in rows:
-        song = row["song_id"].removeprefix("song/").lower()
-        diff = row["difficulty"]
-        if not re.fullmatch(r"[a-z0-9_]+", song) or diff not in DIFFICULTIES:
+        pair = chart_key(row)
+        if not pair:
             missing.append([row["id"], "unknown song or difficulty"])
             continue
-        key = f"{song}_{DIFFICULTIES.index(diff)}"
+        song, key = pair
+        diff = row["difficulty"]
         track = tracks.get((row.get("music_id") or song).lower())
         groups.setdefault(song, {})[key] = (diff, row["level"], track)
     for song, targets in progress(groups.items(), "建立谱面索引"):
@@ -140,9 +154,9 @@ def build_charts(sources: dict, rows: list, entries: list, output: Path, animati
             if not dest.exists() or dest.stat().st_mtime_ns < stamp or track is None:
                 missing.append([key, "recording" if track is None else "chart"])
                 continue
-            data = json.loads(dest.read_bytes())
+            special = flags[key] if key in flags else special_chart(json.loads(dest.read_bytes()))
             charts.setdefault(song, []).append(dict(key=key, difficulty=diff, level=level,
-                                                    track=track, special=special_chart(data)))
+                                                    track=track, special=special))
     for items in charts.values():
         items.sort(key=lambda item: DIFFICULTIES.index(item["difficulty"]))
     index = {"songs": charts, "frames": sprite_frames(entries), "marks": pack_marks(entries), "missing": missing}
@@ -152,7 +166,7 @@ def build_charts(sources: dict, rows: list, entries: list, output: Path, animati
     return index
 
 
-def main():
+def main(flags=None):
     sources = dict(bundles(WORK / "ab")) | dict(bundles(WORK / "media_bundles")) | dict(bundles(EXTRA))
     with (ROOT / "build/db/chart.jsonl").open(encoding="utf-8") as f:
         rows = list(map(json.loads, f))
@@ -166,7 +180,7 @@ def main():
             )
         except (BadZipFile, OSError) as exc:
             print(f"Animation archive unavailable: {exc}")
-    index = build_charts(sources, rows, entries, CACHE / "charts", animations)
+    index = build_charts(sources, rows, entries, CACHE / "charts", animations, flags)
     reasons = Counter(reason for _, reason in index["missing"])
     print(f"{len(index['songs'])} songs, {len(rows)-len(index['missing'])}/{len(rows)} charts. "
           f"{len(animations[0])} local sprite clips. Missing by reason: {dict(reasons)}")

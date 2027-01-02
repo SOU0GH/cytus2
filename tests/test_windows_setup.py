@@ -90,3 +90,37 @@ def test_ready_installation_skips_setup(tmp_path, monkeypatch):
     setup.main()
     setup.main()
     assert calls == [("node.exe", "node_modules/vite/bin/vite.js", "build")]
+
+
+def test_early_cleanup_preserves_inputs_and_edits(tmp_path):
+    apk = tmp_path / "game.apk"
+    archive(apk, ["assets/assetpack/video_story_1.ab", "assets/assetpack/video_story_2.ab",
+                  "assets/assetpack/songdata_keep.ab", "assets/assetpack/video_story_existing.ab"])
+    ab = tmp_path / "ab"
+    ab.mkdir()
+    old = ab / "video_story_existing.ab"
+    old.write_bytes(b"example")
+    hashes = {}
+    prepare_apk(apk, ab, hashes)
+    edited = ab / "video_story_2.ab"
+    edited.write_bytes(b"changed")
+    assert setup.clean_staging([apk], tmp_path, hashes=hashes, media_only=True) == 7
+    assert not (ab / "video_story_1.ab").exists()
+    assert old.exists() and (ab / "songdata_keep.ab").exists()
+    assert edited.read_bytes() == b"changed"
+
+
+def test_prebuilt_requires_matching_assets(tmp_path, monkeypatch):
+    import json
+    monkeypatch.setattr(setup, "WEB", tmp_path)
+    monkeypatch.setattr(setup, "web_revision", lambda: "rev")
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    files = {}
+    for name in ("index.html", "assets/site.js"):
+        (dist / name).write_bytes(b"test")
+        files[name] = setup.hashlib.sha256(b"test").hexdigest()
+    (dist / "prebuilt.json").write_text(json.dumps(dict(revision="rev", files=files)))
+    assert setup.prebuilt_ready()
+    (dist / "assets/site.js").write_bytes(b"other")
+    assert not setup.prebuilt_ready()

@@ -20,7 +20,7 @@ from zipfile import BadZipFile, ZipFile
 
 from setup_progress import bar, progress, show
 import windows_resources as resources
-from library_assets import UI, UNITY, stage
+from library_assets import MEDIA_ONLY, UI, UNITY, stage
 from library_layout import asset_path, category
 from local_library import CACHE, EXTRA, LIBRARY, ROOT, WORK, bundles, prepare_apk
 
@@ -219,13 +219,13 @@ def dump_classes(inputs):
         result.replace(DUMP)
 
 
-def stage_files(apks, legacy):
+def stage_files(apks, legacy, hashes=None):
     PACKS.mkdir(parents=True, exist_ok=True)
     for path in apks:
         print(f"  {path.name}", flush=True)
-        prepare_apk(path, AB)
+        prepare_apk(path, AB, hashes)
         if not legacy or not (PACKS / "sharedassets0.assets").exists():
-            stage(path, UI, LIBRARY)
+            stage(path, UI, LIBRARY, hashes)
     for src in [*AB.glob("*.ab"), UI / "sharedassets0.assets"]:
         dest = PACKS / src.name
         if not dest.exists():
@@ -233,6 +233,8 @@ def stage_files(apks, legacy):
                 os.link(src, dest)
             except OSError:
                 shutil.copyfile(src, dest)
+            if hashes is not None and src in hashes:
+                hashes[dest] = hashes[src]
 
 
 def same_members(path, archive, chunks):
@@ -247,7 +249,7 @@ def same_members(path, archive, chunks):
         return not local.read(1)
 
 
-def clean_staging(apks, work=WORK):
+def clean_staging(apks, work=WORK, *, hashes=None, media_only=False):
     """Remove only exact APK copies. Never traverse a junction, or remove a folder."""
     roots = [work / "ab", work / "media_bundles", work / "uidata"]
     if work.is_symlink() or work.is_junction():
@@ -268,12 +270,24 @@ def clean_staging(apks, work=WORK):
                         targets.append(roots[1] / name)
                     for target in targets:
                         staged.setdefault(target, []).append((int(match[3] or 0), item))
+            if media_only:
+                staged = {p: chunks for p, chunks in staged.items()
+                          if p.name.startswith(MEDIA_ONLY) and p in (hashes or {})}
+            verified = set()
             for dest, chunks in progress(staged.items(), "核对中间文件"):
                 if dest.parent not in allowed or dest.is_symlink() or not dest.is_file():
                     continue
                 try:
                     before = dest.stat()
-                    if not same_members(dest, z, chunks):
+                    expected = (hashes or {}).get(dest)
+                    if expected is not None:
+                        key = (before.st_dev, before.st_ino, before.st_mtime_ns, before.st_size, expected)
+                        if not before.st_ino or key not in verified:
+                            with dest.open("rb") as stream:
+                                if hashlib.file_digest(stream, "sha256").digest() != expected:
+                                    continue
+                            verified.add(key)
+                    elif not same_members(dest, z, chunks):
                         continue
                     after = dest.stat()
                     if (not os.path.samestat(after, before) or after.st_mtime_ns != before.st_mtime_ns
@@ -295,8 +309,26 @@ def web_revision():
         files.extend(sorted(p for p in (WEB / folder).rglob("*") if p.is_file()))
     for file in files:
         digest.update(file.relative_to(WEB).as_posix().encode() + b"\0")
-        digest.update(hashlib.sha256(file.read_bytes()).digest())
+        digest.update(hashlib.sha256(file.read_bytes().replace(b"\r\n", b"\n")).digest())
     return digest.hexdigest()
+
+
+def prebuilt_ready():
+    dist = WEB / "dist"
+    stamp = dist / "prebuilt.json"
+    if not stamp.is_file():
+        return False
+    try:
+        saved = json.loads(stamp.read_bytes())
+        if saved["revision"] != web_revision():
+            return False
+        files = saved["files"]
+        return ("index.html" in files and len(files) > 1 and
+                all(re.fullmatch(r"index\.html|assets/[\w.-]+\.(?:css|js)", name)
+                    and hashlib.sha256((dist / name).read_bytes()).hexdigest() == digest
+                    for name, digest in files.items()))
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 def ready():
@@ -352,8 +384,8 @@ def main():
     local = "--local" in sys.argv
     if "--check" not in sys.argv and ("--start" not in sys.argv or not (KIT / "complete").is_file()):
         check_environment()
-    print("[1/7] 检查本地资源和版本")
-    selected = None if local else resources.ensure_resources(ROOT, KIT)
+    print("[1/7] 准备本地资源")
+    selected = None if local else resources.ensure_resources(ROOT, KIT, verify="--check" in sys.argv)
     apks, inputs = discover(ROOT, selected)
     if "--check" in sys.argv:
         print("资源检查完成。")
@@ -362,12 +394,14 @@ def main():
     signature = [[p.name, p.stat().st_size, p.stat().st_mtime_ns] for p in apks]
     extra = dict(bundles(EXTRA))
     current = {
-        "apk": resources.APK_SHA if selected else signature,
+        "apk": signature,
         "pack_version": resources.PACK_VERSION if selected else None,
-        "packs": {k: resources.fingerprint(p) for k, p in extra.items()
-                  if local or k not in resources.PACKS},
+        "packs": {k: resources.fingerprint(p) for k, p in extra.items()},
     }
     previous = json.loads(stamp.read_text("utf-8")) if stamp.is_file() else None
+    if selected and isinstance(previous, dict) and previous.get("apk") == resources.APK_SHA:
+        if selected.stat().st_size == resources.APK_SIZE:
+            previous["apk"] = signature
     # Older launchers saved only the APK stat tuple. Adopt a matching installation.
     if previous == signature or (isinstance(previous, dict) and "pack_version" not in previous
                                  and previous.get("apk") == current["apk"]):
@@ -411,7 +445,8 @@ def main():
     complete.unlink(missing_ok=True)
     save_inputs(stamp, current)
     print("[2/7] 提取本地资源和剧情所需的类型信息")
-    stage_files(apks, legacy)
+    hashes = {} if "--keep-staging" not in sys.argv else None
+    stage_files(apks, legacy, hashes)
     dump_classes(inputs)
     print("[3/7] 导出文本并构建剧情数据库")
     if not (WORK / "text_manifest.json").exists() or not (WORK / "text/imdata/im_lock_condition_data").exists():
@@ -422,19 +457,26 @@ def main():
     media = json.loads(manifest.read_text("utf-8")) if manifest.exists() else {}
     if not all(media.get(k) for k in ("images", "videos", "songCovers", "logos", "oaAssets")):
         run(sys.executable, "-u", "export_media.py", "--staged", cwd=WORK)
+    if hashes and not legacy:
+        released = clean_staging(apks, hashes=hashes, media_only=True)
+        print(f"提前释放了 {released / 1024**3:.2f} GiB 媒体中间文件。")
     print("[5/7] 分类导出补充素材，首次处理需要较长时间")
     if not legacy and not (category(LIBRARY, "13 Unity 对象数据") / "objects.zip").exists():
         run(sys.executable, "-u", "tools/library_assets.py", "--compact")
     print("[6/7] 导入曲目并生成本地索引")
     indexed = CACHE / "index.json"
     known = known_tracks()
-    args = [] if known and set(extra) <= known and (legacy or was_complete) else ["--import-songs"]
+    args = [] if known and set(extra) <= known and (legacy or was_complete) else ["--import-songs", "--with-charts"]
     run(sys.executable, "-u", "tools/local_library.py", "--compact", *args)
-    run(sys.executable, "-u", "tools/chart_library.py")
+    if "--with-charts" not in args:
+        run(sys.executable, "-u", "tools/chart_library.py")
     if any(category(LIBRARY, "13 Unity 对象数据").glob("*.zip")):
         run(sys.executable, "-u", "tools/simulator_data.py")
-    print("[7/7] 构建本地网页")
-    run(pnpm, "build", cwd=WEB)
+    print("[7/7] 准备本地网页")
+    if prebuilt_ready():
+        print("复用与源码一致的预构建网页。")
+    else:
+        run(pnpm, "build", cwd=WEB)
     for file in (WEB / "dist/index.html", ROOT / "build/spa/data.json", manifest, indexed,
                  CACHE / "charts/index.json"):
         if not file.is_file() or not file.stat().st_size:
@@ -451,7 +493,7 @@ def main():
             publish(rows)
     if "--keep-staging" not in sys.argv:
         print("正在检查并清理可从 APK 重建的中间文件……")
-        removed = clean_staging(apks)
+        removed = clean_staging(apks, hashes=hashes)
         print(f"  清理了 {removed / 1024**3:.2f} GiB 中间文件。")
     complete.write_bytes(web_revision().encode())
     print("准备完成。以后双击 Start.cmd 即可。")

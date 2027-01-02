@@ -225,22 +225,33 @@ def install(src, target, kit, backup=None):
     return backup
 
 
-def ensure_apk(root, kit, cache):
+def ensure_apk(root, kit, cache, verify):
     target = root / APK_NAME
-    for path in dict.fromkeys([target, *sorted(root.glob("*.apk"))]):
+    candidates = [p for p in sorted(root.glob("*.apk")) if p.is_file()
+                  and not p.stem.lower().endswith((".part", ".tmp", ".crdownload"))]
+    if not verify and candidates:
+        if target not in candidates and len(candidates) > 1:
+            raise ValueError(f"根目录有多个 APK，请将要使用的整包命名为 {APK_NAME}")
+        path = target if target in candidates else candidates[0]
+        print(f"直接使用本地 {path.name}")
+        return path
+    for path in candidates:
         if matches(path, APK_SIZE, APK_SHA, cache):
             print(f"复用已校验的 {path.name}")
             return path
     part = download(kit, APK_NAME, APK_URL, APK_SIZE)
-    if not matches(part, APK_SIZE, APK_SHA, {}):
+    if part.stat().st_size != APK_SIZE:
+        raise OSError("APK 尚未下载完成，保留断点。")
+    if verify and not matches(part, APK_SIZE, APK_SHA, {}):
         part.unlink()
         raise ValueError("APK 校验失败，未替换原文件。请重试或手动提供 5.3.1 整包。")
     install(part, target, kit)
-    cache[str(target)] = [APK_SHA, *fingerprint(target)]
+    if verify:
+        cache[str(target)] = [APK_SHA, *fingerprint(target)]
     return target
 
 
-def unpack(archive, staging, missing):
+def unpack(archive, staging, missing, *, verify=True):
     # Only write known flat bundle names. Never use a ZIP member as a destination path.
     with ZipFile(archive) as z:
         for item in progress(z.infolist(), "解包扩展曲包"):
@@ -252,31 +263,48 @@ def unpack(archive, staging, missing):
                 continue
             size, digest = PACKS[name]
             out = staging / name
-            if item.file_size != size or out.exists():
+            if (verify and item.file_size != size) or out.exists():
                 raise ValueError(f"曲包版本不匹配：{name}")
             with z.open(item) as src, out.open("xb") as dst:
                 shutil.copyfileobj(src, dst)
-            if not matches(out, size, digest, {}):
+            if verify and not matches(out, size, digest, {}):
                 raise ValueError(f"曲包校验失败：{name}")
     if any(not (staging / name).is_file() for name in missing):
         raise ValueError("压缩包缺少指定版本的曲包文件。")
 
 
-def ensure_packs(root, kit, cache):
+def ensure_packs(root, kit, cache, verify):
     folder = root / "AssetBundles"
     existing = dict(bundles(folder))
-    missing = [name for name, spec in progress(PACKS.items(), "校验扩展曲包") if not matches(existing.get(name), *spec, cache)]
-    print(f"扩展曲包校验通过 {len(PACKS)-len(missing)}/{len(PACKS)}", flush=True)
+    if verify:
+        missing = [name for name, spec in progress(PACKS.items(), "校验扩展曲包")
+                   if not matches(existing.get(name), *spec, cache)]
+    else:
+        missing = [name for name in PACKS if name not in existing]
+    print(f"可复用扩展曲包 {len(PACKS)-len(missing)}/{len(PACKS)}", flush=True)
     if not missing:
         return
     folder.mkdir(exist_ok=True)
     archive = root / PACK_NAME
+    if not verify and not archive.is_file():
+        for candidate in sorted(root.glob("*.zip")):
+            if not candidate.is_file() or candidate.stem.lower().endswith((".part", ".tmp", ".crdownload")):
+                continue
+            try:
+                with ZipFile(candidate) as z:
+                    if any(Path(n).name in PACKS or Path(n).parent.name in PACKS for n in z.namelist()):
+                        archive = candidate
+                        break
+            except BadZipFile:
+                continue
     with TemporaryDirectory(dir=kit) as tmp:
         staging = Path(tmp)
         if archive.is_file():
             try:
-                unpack(archive, staging, missing)
+                unpack(archive, staging, missing, verify=verify)
             except INVALID_ZIP:
+                if not verify:
+                    raise ValueError(f"本地 {archive.name} 无法解包或曲包不全，请检查文件或运行 Setup.cmd --check。")
                 print("本地曲包 ZIP 无效，保留原文件并下载指定版本。")
                 for name in missing:
                     (staging / name).unlink(missing_ok=True)
@@ -285,8 +313,10 @@ def ensure_packs(root, kit, cache):
             archive = None
         if archive is None:
             part = download(kit, PACK_NAME, PACK_URL, PACK_SIZE)
+            if part.stat().st_size != PACK_SIZE:
+                raise OSError("扩展包尚未下载完成，保留断点。")
             try:
-                unpack(part, staging, missing)
+                unpack(part, staging, missing, verify=verify)
             except INVALID_ZIP as exc:
                 part.unlink()
                 raise ValueError(f"下载的曲包校验失败，原文件已保留。{exc}") from exc
@@ -295,11 +325,12 @@ def ensure_packs(root, kit, cache):
         for name in missing:
             dest = folder / name
             backup = install(staging / name, dest, kit, backup)
-            cache[str(dest)] = [PACKS[name][1], *fingerprint(dest)]
+            if verify:
+                cache[str(dest)] = [PACKS[name][1], *fingerprint(dest)]
     print(f"已补齐 {len(missing)} 个曲包文件。")
 
 
-def ensure_resources(root, kit):
+def ensure_resources(root, kit, *, verify=False):
     saved = kit / "verified.json"
     try:
         cache = json.loads(saved.read_text("utf-8"))
@@ -307,9 +338,10 @@ def ensure_resources(root, kit):
             cache = {}
     except (FileNotFoundError, ValueError):
         cache = {}
-    print("检查本地 APK 和扩展曲包，首次校验可能需要一些时间……", flush=True)
-    apk = ensure_apk(root, kit, cache)
-    ensure_packs(root, kit, cache)
+    apk = ensure_apk(root, kit, cache, verify)
+    ensure_packs(root, kit, cache, verify)
+    if not verify:
+        return apk
     temp = saved.with_suffix(".tmp")
     temp.write_text(json.dumps(cache, ensure_ascii=False), "utf-8")
     temp.replace(saved)
