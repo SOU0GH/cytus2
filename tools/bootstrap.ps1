@@ -6,6 +6,7 @@ $root = Split-Path $PSScriptRoot -Parent
 $kit = Join-Path $root '.local\oneclick'
 [IO.Directory]::CreateDirectory($kit) | Out-Null
 Set-Location -LiteralPath $root
+. (Join-Path $PSScriptRoot 'download_routes.ps1')
 $workers = 4
 if ($env:CYTUS2_THREADS -match '^[1-8]$') { $workers = [int]$env:CYTUS2_THREADS }
 
@@ -27,7 +28,7 @@ function Receive-Parts($Source, $Target, $Total, $Count) {
             $part = "$Target.$i"
             $start = $i*$length
             $end = [Math]::Min([long]($Total-1), [long]($start+$length-1))
-            $params = @('-fsSL','--proto','=https','--connect-timeout','7','--speed-limit','1024','--speed-time','20','--max-time','900')
+            $params = @('-q','-fsSL','--proto','=https','--connect-timeout','7','--speed-limit','1024','--speed-time','20','--max-time','900')
             if ($Source.StartsWith('https://api.github.com/')) { $params += @('-H', 'Accept:application/octet-stream') }
             if ($Count -gt 1) { $params += @('--range', "$start-$end", '--max-filesize', ($end-$start+1)) }
             $params += @('-o', ('"'+$part+'"'), ('"'+$Source+'"'))
@@ -97,31 +98,35 @@ function Get-VerifiedTool([string]$Name, [string[]]$Sources, [string]$Digest) {
     }
     foreach ($source in ($Sources | Select-Object -Unique)) {
         if ($source -notmatch '^https://[^"\s]+$') { continue }
-        Write-Host "正在连接 $(([uri]$source).Host)  $Name"
-        $headers = @(curl.exe -fsIL --proto '=https' --connect-timeout 6 --max-time 12 $source)
-        if ($LASTEXITCODE -in 5,6,7,35,60) { Write-Host "连接失败 (curl $LASTEXITCODE)，切换下载源"; continue }
-        # Ignore lengths on redirect pages. HEAD may also be unsupported.
-        for ($h=$headers.Count-1; $h -ge 0; $h--) {
-            if ($headers[$h] -match '^HTTP/') { $headers = @($headers[$h..($headers.Count-1)]); break }
-        }
-        if ($LASTEXITCODE -ne 0) { $headers = @() }
-        $total = 0L
-        if (($headers -join "`n") -match '(?im)^content-length:\s*(\d+)\s*$') {
-            $lengths = @($headers -match '^content-length:')
-            $total = [long]($lengths[-1].Split(':')[1].Trim())
-        }
-        $counts = @(1)
-        if ($total -gt 2MB -and $workers -gt 1 -and ($headers -match '^accept-ranges:\s*bytes')) { $counts = @($workers,1) }
-        foreach ($count in $counts) {
-            try {
-                Write-Host "$count 路下载"
-                Receive-Parts $source $temp $total $count
-                if ((Get-ToolDigest $temp $algorithm) -ne $Digest) { throw '文件校验失败' }
-                Move-Item -LiteralPath $temp -Destination $target -Force
-                return
-            } catch {
-                Write-Host "$($_.Exception.Message)，尝试下一种下载方式"
-            } finally { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
+        foreach ($route in (Get-DownloadRoutes ([uri]$source).Host)) {
+            Set-DownloadRoute $route
+            $label = if ($route -eq 'DIRECT') { '直连' } else { '代理' }
+            Write-Host "[$label] 正在连接 $(([uri]$source).Host)  $Name"
+            $headers = @(curl.exe -q -fsIL --proto '=https' --connect-timeout 6 --max-time 12 $source)
+            if ($LASTEXITCODE -in 5,6,7,28,35,60) { Write-Host "连接失败 (curl $LASTEXITCODE)，切换线路或下载源"; continue }
+            # Ignore lengths on redirect pages. HEAD may also be unsupported.
+            for ($h=$headers.Count-1; $h -ge 0; $h--) {
+                if ($headers[$h] -match '^HTTP/') { $headers = @($headers[$h..($headers.Count-1)]); break }
+            }
+            if ($LASTEXITCODE -ne 0) { $headers = @() }
+            $total = 0L
+            if (($headers -join "`n") -match '(?im)^content-length:\s*(\d+)\s*$') {
+                $lengths = @($headers -match '^content-length:')
+                $total = [long]($lengths[-1].Split(':')[1].Trim())
+            }
+            $counts = @(1)
+            if ($total -gt 2MB -and $workers -gt 1 -and ($headers -match '^accept-ranges:\s*bytes')) { $counts = @($workers,1) }
+            foreach ($count in $counts) {
+                try {
+                    Write-Host "$count 路下载"
+                    Receive-Parts $source $temp $total $count
+                    if ((Get-ToolDigest $temp $algorithm) -ne $Digest) { throw '文件校验失败' }
+                    Move-Item -LiteralPath $temp -Destination $target -Force
+                    return
+                } catch {
+                    Write-Host "$($_.Exception.Message)，尝试下一种下载方式"
+                } finally { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
+            }
         }
     }
     if ($Sources[0] -match '^https://github\.com/([\w.-]+/[\w.-]+)/releases/download/([\w.-]+)/([\w.-]+)$') {
@@ -129,7 +134,8 @@ function Get-VerifiedTool([string]$Name, [string[]]$Sources, [string]$Digest) {
         $assetName = $Matches[3]
         Write-Host "尝试 GitHub Releases API  $Name"
         try {
-            $json = curl.exe -fsSL --proto '=https' --connect-timeout 8 --max-time 20 $api
+            Set-DownloadRoute @(Get-DownloadRoutes "api.github.com")[0]
+            $json = curl.exe -q -fsSL --proto '=https' --connect-timeout 8 --max-time 20 $api
             if ($LASTEXITCODE) { throw "curl $LASTEXITCODE" }
             $asset = ($json -join "`n" | ConvertFrom-Json).assets | Where-Object { $_.name -eq $assetName } | Select-Object -First 1
             if ($asset.url -notmatch '^https://api\.github\.com/repos/[\w.-]+/[\w.-]+/releases/assets/\d+$') { throw '找不到对应附件' }
@@ -149,7 +155,7 @@ if ($Name) {
         $sources += $Url.Replace('https://nodejs.org/dist/', 'https://npmmirror.com/mirrors/node/')
     } elseif ($Url.StartsWith('https://registry.npmjs.org/')) {
         $sources += $Url.Replace('https://registry.npmjs.org/', 'https://registry.npmmirror.com/')
-    } elseif ($Url.StartsWith('https://github.com/') -and $env:CYTUS2_GITHUB_PROXY) {
+    } elseif ($Url.StartsWith('https://github.com/') -and $env:CYTUS2_PROXY_MODE -eq 'auto' -and $env:CYTUS2_GITHUB_PROXY) {
         $sources += $env:CYTUS2_GITHUB_PROXY.TrimEnd('/') + '/' + $Url
     }
     Get-VerifiedTool $Name $sources $Digest
@@ -210,6 +216,7 @@ if ($base -and $base -ne $python -and !(Test-Path -LiteralPath $uv)) {
     & $base -m venv (Join-Path $kit 'python')
     if (!$LASTEXITCODE) {
         foreach ($index in $indexes) {
+            Set-DownloadRoute @(Get-DownloadRoutes ([uri]$index).Host)[0]
             & $python -m pip install --disable-pip-version-check --timeout 8 --retries 1 --index-url $index -r tools\requirements-win.txt
             if (!$LASTEXITCODE) { exit 0 }
         }
@@ -246,6 +253,8 @@ if ($base -and $base -ne $python) {
     $mirrors = @('', 'https://github.com/astral-sh/python-build-standalone/releases/download')
     if ($env:UV_PYTHON_INSTALL_MIRROR) { $mirrors = @($env:UV_PYTHON_INSTALL_MIRROR) + $mirrors }
     foreach ($mirror in $mirrors) {
+        $server = if ($mirror) { ([uri]$mirror).Host } else { "github.com" }
+        Set-DownloadRoute @(Get-DownloadRoutes $server)[0]
         $env:UV_PYTHON_INSTALL_MIRROR = $mirror
         & $uv venv --allow-existing --no-project --python 3.12 (Join-Path $kit 'python')
         if ($LASTEXITCODE -eq 0) { break }
@@ -256,6 +265,7 @@ if ($base -and $base -ne $python) {
 Write-Host "[3/3] 安装依赖，最多 $workers 路并行"
 foreach ($index in $indexes) {
     Write-Host "正在使用 $(([uri]$index).Host)"
+    Set-DownloadRoute @(Get-DownloadRoutes ([uri]$index).Host)[0]
     & $uv pip install --python $python --default-index $index -r tools\requirements-win.txt
     if ($LASTEXITCODE -eq 0) { exit 0 }
     Write-Host '依赖安装失败，切换来源'

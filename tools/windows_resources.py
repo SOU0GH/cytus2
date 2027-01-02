@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import http.cookiejar
 import json
+import os
+from functools import lru_cache
 import re
 import shutil
 import subprocess
@@ -16,7 +18,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory, mkdtemp
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
-from urllib.request import HTTPCookieProcessor, Request, build_opener
+from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_opener
 from zipfile import BadZipFile, ZipFile
 
 from setup_progress import bar, progress, show
@@ -77,14 +79,47 @@ class DownloadPage(HTMLParser):
             self.delay = int(match[1])
 
 
-def apk_link():
+def proxy_mode():
+    mode = os.getenv("CYTUS2_PROXY_MODE", "").lower()
+    if mode not in ("auto", "direct"):
+        if os.isatty(0):
+            print("是否允许本次安装使用已配置的 HTTP 代理？不会修改系统设置。")
+            mode = "auto" if input("1. 自动比较直连与代理响应速度  2. 仅直连  请选择: ").strip() == "1" else "direct"
+        else:
+            mode = "direct"
+        os.environ["CYTUS2_PROXY_MODE"] = mode
+    return mode
+
+
+@lru_cache(maxsize=16)
+def routes(host):
+    if proxy_mode() == "direct":
+        return ["DIRECT"]
+    result = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "RemoteSigned",
+                             "-File", Path(__file__).with_name("download_routes.ps1"), "-Site", host],
+                            capture_output=True, text=True, check=True)
+    return result.stdout.splitlines() or ["DIRECT"]
+
+
+def route_env(route):
+    env = os.environ.copy()
+    for name in ("ALL_PROXY", "HTTP_PROXY", "HTTPS_PROXY", "NPM_CONFIG_PROXY", "NPM_CONFIG_HTTPS_PROXY"):
+        env.pop(name, None)
+    if route == "DIRECT":
+        env["NO_PROXY"] = "*"
+    else:
+        env["HTTP_PROXY"] = env["HTTPS_PROXY"] = route
+    return env
+
+
+def apk_link(route="DIRECT"):
     # Fetch the public page only. The CDN provides a short-lived signed GET URL.
     page = DownloadPage()
     try:
         html = subprocess.check_output([
             "curl.exe", "-q", "-fsSL", "--proto", "=https", "--max-time", "40",
             "--max-filesize", "1048576", APK_URL,
-        ])
+        ], env=route_env(route))
     except subprocess.CalledProcessError as exc:
         raise OSError("无法打开 5play 下载页") from exc
     page.feed(html.decode("utf-8", errors="replace"))
@@ -102,9 +137,9 @@ def apk_link():
     return page.link
 
 
-def transfer(opener, url, part, size):
+def transfer(opener, url, part, size, route="DIRECT"):
     if url == APK_URL:
-        url = apk_link()
+        url = apk_link(route)
     else:
         # OneDrive needs the public share's session cookie on download.
         with opener.open(Request(url, method="HEAD"), timeout=40):
@@ -146,9 +181,14 @@ def download(kit, name, url, size):
             return part
         if shutil.disk_usage(kit).free < size - received:
             raise OSError(f"空间不足，下载 {name} 还需 {(size-received)/1024**3:.2f} GB。")
-        print(f"从 {source} 下载 {name}（第 {attempt+1} 次，已完成 {received/size:.1%}）", flush=True)
+        choices = routes(urlsplit(url).hostname)
+        route = choices[attempt % len(choices)]
+        label = "直连" if route == "DIRECT" else "代理"
+        print(f"[{label}] 从 {source} 下载 {name}（第 {attempt+1} 次，已完成 {received/size:.1%}）", flush=True)
         try:
-            transfer(build_opener(HTTPCookieProcessor(http.cookiejar.CookieJar())), url, part, size)
+            proxies = {} if route == "DIRECT" else {"https": route}
+            opener = build_opener(ProxyHandler(proxies), HTTPCookieProcessor(http.cookiejar.CookieJar()))
+            transfer(opener, url, part, size, route)
             return part
         except (OSError, HTTPException) as exc:
             # A 403 from the APK CDN can mean the signed URL expired. Refresh on retry.

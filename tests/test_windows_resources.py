@@ -141,7 +141,8 @@ def test_apk_resolves_each_time_and_resumes_without_onedrive(monkeypatch, tmp_pa
     waits = []
     pages = iter(["one", "two"])
 
-    def page(args):
+    def page(args, *, env):
+        assert env["NO_PROXY"] == "*"
         assert args[-1] == wr.APK_URL
         return (f'<a href="{base}?token={next(pages)}&amp;v=1" id="btn-download-cdn"></a>'
                 f'<code>{wr.APK_SHA}</code>The download button will appear in 7 seconds').encode()
@@ -167,6 +168,32 @@ def test_apk_resolves_each_time_and_resumes_without_onedrive(monkeypatch, tmp_pa
 def test_apk_rejects_wrong_hash_or_unrelated_button(monkeypatch, digest, host):
     page = (f'<a id="btn-download-cdn" href="https://{host}/5play/files/cytus-2-5.3.1-mod-t-5play.apk"></a>'
             f'<code>{digest}</code>The download button will appear in 7 seconds')
-    monkeypatch.setattr(wr.subprocess, "check_output", lambda args: page.encode())
+    monkeypatch.setattr(wr.subprocess, "check_output", lambda args, **kwargs: page.encode())
     with pytest.raises(ValueError, match="5play"):
         wr.apk_link()
+
+def test_direct_route_never_probes(monkeypatch):
+    monkeypatch.setenv("CYTUS2_PROXY_MODE", "direct")
+    monkeypatch.setenv("HTTPS_PROXY", "http://localhost:9999")
+    assert wr.routes("direct.invalid") == ["DIRECT"]
+    env = wr.route_env("DIRECT")
+    assert env["NO_PROXY"] == "*" and "HTTPS_PROXY" not in env
+    assert wr.os.environ["HTTPS_PROXY"] == "http://localhost:9999"
+
+
+def test_route_failover_preserves_partial(monkeypatch, tmp_path):
+    seen = []
+    monkeypatch.setattr(wr, "routes", lambda host: ["DIRECT", "http://localhost:1234"])
+    monkeypatch.setattr(wr.time, "sleep", lambda seconds: None)
+
+    def transfer(opener, url, part, size, route):
+        seen.append(route)
+        if len(seen) == 1:
+            part.write_bytes(b"abc")
+            raise OSError("offline")
+        assert part.read_bytes() == b"abc"
+        part.write_bytes(b"abcdef")
+
+    monkeypatch.setattr(wr, "transfer", transfer)
+    assert wr.download(tmp_path, "file", wr.APK_URL, 6).read_bytes() == b"abcdef"
+    assert seen == ["DIRECT", "http://localhost:1234"]

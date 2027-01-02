@@ -36,12 +36,12 @@ SHARED = "assets/bin/Data/sharedassets0.assets"
 LOG = KIT / "setup.log"
 
 
-def run(*args, cwd=ROOT):
+def run(*args, cwd=ROOT, env=None):
     with LOG.open("a", encoding="utf-8") as log:
         log.write("\n> " + " ".join(map(str, args)) + "\n")
         log.flush()
         with subprocess.Popen(
-            args, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            args, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
         ) as child:
             label = next((Path(str(a)).name for a in args[1:] if str(a).endswith((".py", ".js"))),
@@ -87,6 +87,7 @@ def download(name, url, digest):
         with path.open("rb") as stream:
             if hashlib.file_digest(stream, algorithm).hexdigest() == digest:
                 return path
+    resources.proxy_mode()
     subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File",
                     ROOT / "tools/bootstrap.ps1", "-Name", name, "-Url", url, "-Digest", digest], check=True)
     with path.open("rb") as stream:
@@ -395,10 +396,11 @@ def main():
     for registry in registries:
         if not re.fullmatch(r"https://[a-zA-Z0-9._:/-]+", registry):
             raise ValueError("CYTUS2_NPM 必须是 HTTPS 软件源地址。")
-        print("安装前端依赖", registry, flush=True)
+        route = resources.routes(resources.urlsplit(registry).hostname)[0]
+        print("安装前端依赖", registry, "直连" if route == "DIRECT" else "代理", flush=True)
         try:
             run(pnpm, "install", "--frozen-lockfile", "--fetch-timeout=25000",
-                "--network-concurrency=" + threads, "--registry=" + registry, cwd=WEB)
+                "--network-concurrency=" + threads, "--registry=" + registry, cwd=WEB, env=resources.route_env(route))
             break
         except RuntimeError:
             if registry == registries[-1]:
