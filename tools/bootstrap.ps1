@@ -1,5 +1,5 @@
 ﻿# Windows PowerShell 5.1. Use the system curl before Python is available.
-param([string]$Name, [string]$Url, [string]$Digest)
+param([string]$Name, [string]$Url, [string]$Digest, [string]$ResultFile, [switch]$ToolsOnly)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $root = Split-Path $PSScriptRoot -Parent
@@ -122,8 +122,69 @@ if ($Name) {
     exit 0
 }
 
-$uv = Join-Path $kit 'uv.exe'
+function Select-Environment {
+    Write-Host '1. 自动补齐缺失环境（项目目录内安装）'
+    Write-Host '2. 手动安装（显示官网地址并退出）'
+    $mode = $env:CYTUS2_ENV_MODE
+    if (!$mode) { $mode = Read-Host '请选择 1 或 2' }
+    if ($mode -in '1','auto') { return }
+    if ($mode -notin '2','manual') { throw '未选择安装方式，已停止。' }
+    Write-Host @"
+    Python 3.12+ x64  https://www.python.org/downloads/windows/
+    Node.js 22.12+    https://nodejs.org/en/download
+    pnpm 12.15.0      https://pnpm.io/installation
+    FFmpeg + ffprobe  https://ffmpeg.org/download.html
+    请将所需工具加入 PATH。若缺 Python 库，请在项目根目录运行：
+    python -m venv .venv
+    .venv\Scripts\python.exe -m pip install -r tools\requirements-win.txt
+    安装完成后重新打开启动脚本。
+"@
+    exit 2
+}
+
+if ($ToolsOnly) { Select-Environment; exit 0 }
 $python = Join-Path $kit 'python\Scripts\python.exe'
+$base = $null
+$candidates = @($python)
+$candidates += @(Get-Command python.exe,python3.exe -All -ErrorAction SilentlyContinue |
+    Where-Object { $_.Source -notlike '*\Microsoft\WindowsApps\*' } |
+    ForEach-Object { $_.Source })
+if (Get-Command py.exe -ErrorAction SilentlyContinue) {
+    try { $candidates += @(py.exe -0p 2>$null | ForEach-Object {
+        if ($_ -match '([A-Za-z]:\\.*python.exe)\s*$') { $Matches[1] }
+    }) } catch { Write-Verbose '无法读取 py 启动器列表' }
+}
+foreach ($exe in ($candidates | Select-Object -Unique)) {
+    if (!(Test-Path -LiteralPath $exe)) { continue }
+    try { & $exe -c 'import sys; sys.exit(0 if sys.version_info >= (3,12) and sys.maxsize > 2**32 else 1)' 2>$null } catch { continue }
+    if ($LASTEXITCODE) { continue }
+    if (!$base) { $base = $exe }
+    try { & $exe -c 'import UnityPy, PIL' 2>$null } catch { continue }
+    if (!$LASTEXITCODE -and $ResultFile) {
+        Write-Host "复用本机 Python：$exe"
+        [IO.File]::WriteAllText((Join-Path $root $ResultFile), $exe, [Text.UTF8Encoding]::new($false))
+        exit 0
+    }
+}
+if ($base) { Write-Host "复用 $base，需补齐 UnityPy / Pillow" }
+else { Write-Host '未找到可用的 Python 3.12+ x64' }
+Select-Environment
+
+$uv = Join-Path $kit 'uv.exe'
+$indexes = @($env:CYTUS2_PYPI, 'https://pypi.org/simple','https://pypi.tuna.tsinghua.edu.cn/simple','https://mirrors.aliyun.com/pypi/simple') | Where-Object { $_ } | Select-Object -Unique
+if ($base -and $base -ne $python -and !(Test-Path -LiteralPath $uv)) {
+    & $base -m venv (Join-Path $kit 'python')
+    if (!$LASTEXITCODE) {
+        foreach ($index in $indexes) {
+            & $python -m pip install --disable-pip-version-check --timeout 8 --retries 1 --index-url $index -r tools\requirements-win.txt
+            if (!$LASTEXITCODE) { exit 0 }
+        }
+    }
+    Write-Host '本机 pip 安装失败，尝试 uv'
+}
+if (!(Test-Path -LiteralPath $uv) -and (Get-Command uv.exe -ErrorAction SilentlyContinue)) {
+    $uv = (Get-Command uv.exe).Source
+}
 $env:UV_CACHE_DIR = Join-Path $kit 'cache'
 $env:UV_PYTHON_INSTALL_DIR = Join-Path $kit 'runtimes'
 $env:UV_HTTP_RETRIES = '1'
@@ -144,19 +205,21 @@ if (!(Test-Path -LiteralPath $uv)) {
     } finally { $archive.Dispose() }
 }
 Write-Host '[2/3] 准备 Python 3.12'
-if (!(Test-Path -LiteralPath $python)) {
+if ($base -and $base -ne $python) {
+    & $uv venv --allow-existing --no-project --python $base (Join-Path $kit 'python')
+    if ($LASTEXITCODE) { throw '无法使用本机 Python 创建虚拟环境' }
+} elseif (!$base) {
     $mirrors = @('', 'https://github.com/astral-sh/python-build-standalone/releases/download')
     if ($env:UV_PYTHON_INSTALL_MIRROR) { $mirrors = @($env:UV_PYTHON_INSTALL_MIRROR) + $mirrors }
     foreach ($mirror in $mirrors) {
         $env:UV_PYTHON_INSTALL_MIRROR = $mirror
-        & $uv venv --no-project --python 3.12 (Join-Path $kit 'python')
+        & $uv venv --allow-existing --no-project --python 3.12 (Join-Path $kit 'python')
         if ($LASTEXITCODE -eq 0) { break }
         Write-Host 'Python 下载失败，切换来源'
     }
     if ($LASTEXITCODE -ne 0) { throw '无法安装 Python 3.12' }
 }
 Write-Host "[3/3] 安装依赖，最多 $workers 路并行"
-$indexes = @($env:CYTUS2_PYPI, 'https://pypi.org/simple','https://pypi.tuna.tsinghua.edu.cn/simple','https://mirrors.aliyun.com/pypi/simple') | Where-Object { $_ } | Select-Object -Unique
 foreach ($index in $indexes) {
     Write-Host "正在使用 $(([uri]$index).Host)"
     & $uv pip install --python $python --default-index $index -r tools\requirements-win.txt

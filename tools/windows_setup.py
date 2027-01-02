@@ -105,10 +105,33 @@ def extract_exe(archive, *names):
             temp.replace(KIT / name)
 
 
-def tools():
+def node_ready():
     node = shutil.which("node.exe")
-    version = subprocess.check_output([node, "--version"], text=True).strip() if node else ""
-    if not version or tuple(map(int, version.lstrip("v").split(".")[:2])) < (22, 12):
+    if not node:
+        return False
+    try:
+        version = subprocess.check_output([node, "--version"], text=True, timeout=5).strip()
+        return tuple(map(int, version.lstrip("v").split(".")[:2])) >= (22, 12)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+
+
+def check_environment():
+    if os.environ.get("CYTUS2_ENV_MODE") == "auto":
+        return
+    missing = [] if node_ready() else ["Node.js 22.12+"]
+    missing.extend(tool for tool in ("ffmpeg", "ffprobe", "pnpm") if not shutil.which(tool))
+    if missing:
+        print("缺少或需要升级：" + "、".join(missing), flush=True)
+        result = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "RemoteSigned",
+                                 "-File", ROOT / "tools/bootstrap.ps1", "-ToolsOnly"])
+        if result.returncode:
+            raise SystemExit(result.returncode)
+    os.environ["CYTUS2_ENV_MODE"] = "auto"
+
+
+def tools():
+    if not node_ready():
         archive = download(
             "node-v24.24.0.zip", "https://nodejs.org/dist/v24.24.0/node-v24.24.0-win-x64.zip",
             "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc",
@@ -279,7 +302,7 @@ def ready():
     files = (WEB / "dist/index.html", WEB / "node_modules/vite/package.json",
              ROOT / "build/spa/data.json", MEDIA / "manifest.json", CACHE / "index.json",
              CACHE / "charts/index.json")
-    return (KIT / "complete").is_file() and shutil.which("node.exe") and all(
+    return (KIT / "complete").is_file() and node_ready() and all(
         f.is_file() and f.stat().st_size for f in files
     )
 
@@ -316,6 +339,8 @@ def main():
     os.environ.pop("CYTUS2_MEDIA_DIR", None)
     os.environ["PATH"] = str(KIT) + os.pathsep + os.environ["PATH"]
     local = "--local" in sys.argv
+    if "--check" not in sys.argv and ("--start" not in sys.argv or not (KIT / "complete").is_file()):
+        check_environment()
     print("[1/7] 检查本地资源和版本")
     selected = None if local else resources.ensure_resources(ROOT, KIT)
     apks, inputs = discover(ROOT, selected)
@@ -350,6 +375,7 @@ def main():
         print("资源已就绪，正在打开本地阅读器。")
         return
 
+    check_environment()
     LOG.write_text("", encoding="utf-8")
     print(f"  详细进度：{LOG}")
     if previous and (not isinstance(previous, dict) or previous.get("apk") != current["apk"]

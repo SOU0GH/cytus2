@@ -5,6 +5,17 @@
 
 ## Windows 一键安装
 
+启动器优先检查项目环境、PATH 和 Windows Python 启动器。已有可用环境时跳过安装。缺少运行环境时，输入 **1** 自动补齐，或输入 **2** 查看官网地址并退出，自行安装后重新启动。无人值守可设置环境变量 `CYTUS2_ENV_MODE=auto`，设置为 `manual` 则缺环境时只显示说明。
+
+手动安装请按提示补齐 [Python 3.12+ x64](https://www.python.org/downloads/windows/)、[Node.js 22.12+](https://nodejs.org/en/download)、[pnpm 12.15.0](https://pnpm.io/installation)、[FFmpeg 和 ffprobe](https://ffmpeg.org/download.html)，并加入 PATH。缺少 Python 库时，在项目根目录运行：
+
+```bat
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r tools\requirements-win.txt
+```
+
+此选项仅控制运行环境。前端依赖、解包工具及游戏资源仍按原流程准备。
+
 1. 用 Windows 10/11 x64 [下载本分支 ZIP](https://github.com/SOU0GH/cytus2/archive/refs/heads/feat/local-library-player.zip)，右键选择「全部解压」。建议放在 `D:\Cytus2` 这样的短路径，预留 20 GB 空间。不要在压缩包内直接运行。
 2. 阅读下方[免责声明](#免责声明)，确认有权使用资源后双击 **Start.cmd**。首次运行会联网准备工具、检查文件、建立剧情和媒体库、生成曲目与谱面索引，最后编译网页。首次解包耗时较长，请看窗口进度，避免同时开两个启动窗口。
 3. 浏览器自动打开后即可阅读剧情。从侧栏进入「音乐」，选择曲目，点击「谱面」选择难度，再点击播放。默认地址为 `http://127.0.0.1:5190/timeline`。若端口已占用，请以窗口显示的地址为准。
