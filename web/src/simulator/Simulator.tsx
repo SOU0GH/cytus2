@@ -29,6 +29,7 @@ import { names, targets } from "./performance";
 import { spectrumFor, type Spectrum } from "./stage";
 import { defaultLayers, loadUiLayers, type UiLayers } from "./uiLayers";
 import { visualClock } from "./visualClock";
+import { StoryFilm, StoryCaptions, useStoryFilm } from "./StoryFilm";
 import { useTapSounds } from "./tapSounds";
 import "./simulator.css";
 
@@ -368,6 +369,9 @@ function Session({
   const [query] = useSearchParams();
   const meter = useRef<ReturnType<typeof spectrumFor>>(undefined);
   const [score, load] = useState<Score>();
+  const film = useStoryFilm(desc);
+  const [filmFailed, setFilmFailed] = useState(false);
+  const video = filmFailed ? undefined : film.video;
   const hits = useTapSounds(audio, score, opt.offset, layers.sounds);
   const [failed, fail] = useState(false);
   const [time, setTime] = useState(0);
@@ -527,7 +531,7 @@ function Session({
           level: desc.level,
           duration: Number.isFinite(a.duration) && a.duration > 0 ? a.duration : track.seconds,
           mediaTime: shown,
-          cover: !!track.thumb,
+          cover: !!track.thumb || !!video,
           layers,
           spectrum,
         });
@@ -578,7 +582,7 @@ function Session({
       c.removeEventListener("webglcontextrestored", resized);
       window.removeEventListener("resize", resized);
     };
-  }, [audio, character, desc.difficulty, desc.level, chaosLabel, layers, name, poster, previewAt, score, track.pack, track.seconds, track.thumb]);
+  }, [audio, character, desc.difficulty, desc.level, chaosLabel, layers, name, poster, previewAt, score, track.pack, track.seconds, track.thumb, video]);
 
   function seek(value: number) {
     const target = clamp(value, track.seconds);
@@ -757,11 +761,14 @@ function Session({
                 }}
               />
             )}
+            {video && <StoryFilm src={video} audio={audio} preview={poster ? previewAt : undefined}
+              light={opt.light} onError={() => setFilmFailed(true)} />}
             <canvas
               ref={canvas}
               aria-label={t("nav.sim") + " " + name}
               onClick={() => score && toggle()}
             />
+            {film.captions && <StoryCaptions key={film.captions} src={film.captions} time={poster ? previewAt : time} />}
             {opt.original && score && !error && (
               <button
                 type="button"

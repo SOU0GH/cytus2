@@ -79,6 +79,7 @@ export function Player({ children }: { children: ReactNode }) {
         if (!c.signal.aborted) fail(true);
       });
     function quiet(e: Event) {
+      if (e.target instanceof HTMLVideoElement && e.target.muted && e.target.classList.contains('sim-film')) return;
       if (e.target instanceof HTMLMediaElement && e.target !== audio.current)
         audio.current?.pause();
     }
