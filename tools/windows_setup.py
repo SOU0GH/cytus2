@@ -397,7 +397,7 @@ def main():
             raise ValueError("CYTUS2_NPM 必须是 HTTPS 软件源地址。")
         print("安装前端依赖", registry, flush=True)
         try:
-            run(pnpm, "install", "--frozen-lockfile", "--fetch-retries=1", "--fetch-timeout=25000",
+            run(pnpm, "install", "--frozen-lockfile", "--fetch-timeout=25000",
                 "--network-concurrency=" + threads, "--registry=" + registry, cwd=WEB)
             break
         except RuntimeError:
