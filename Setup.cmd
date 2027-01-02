@@ -17,18 +17,18 @@ if exist "%PY%" (
   "%PY%" -c "import sys, UnityPy, PIL; sys.exit(sys.version_info < (3, 12) or sys.maxsize <= 2**32)" >nul 2>&1
   if not errorlevel 1 goto setup
 )
-if /i not "%CYTUS2_PROXY_MODE%"=="auto" if /i not "%CYTUS2_PROXY_MODE%"=="direct" (
-  echo 是否允许本次安装使用已配置的 HTTP 代理？不会修改系统设置。
-  choice /c 12 /n /m "1. 自动比较直连与代理响应速度  2. 仅直连  请选择: "
-  if errorlevel 3 goto failed
-  if errorlevel 2 (
-    set "CYTUS2_PROXY_MODE=direct"
-  ) else (
-    if not errorlevel 1 goto failed
-    set "CYTUS2_PROXY_MODE=auto"
-  )
-)
-echo 正在检测本机 Python 环境……
+if /i "%CYTUS2_PROXY_MODE%"=="auto" goto bootstrap
+if /i "%CYTUS2_PROXY_MODE%"=="direct" goto bootstrap
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "tools\bootstrap.ps1" -Prompt Proxy
+if "%errorlevel%"=="10" goto proxy_auto
+if not "%errorlevel%"=="11" goto failed
+set "CYTUS2_PROXY_MODE=direct"
+goto bootstrap
+
+:proxy_auto
+set "CYTUS2_PROXY_MODE=auto"
+
+:bootstrap
 set "PROBE=%KIT%\python-%RANDOM%-%RANDOM%.txt"
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "tools\bootstrap.ps1" -ResultFile "%PROBE%"
 if "%errorlevel%"=="2" goto manual
@@ -60,6 +60,6 @@ if not defined CYTUS2_NO_PAUSE pause
 exit /b 2
 
 :failed
-echo 启动未完成。请查看上方信息，处理后重试。
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "tools\bootstrap.ps1" -Prompt Failed
 if not defined CYTUS2_NO_PAUSE pause
 exit /b 1

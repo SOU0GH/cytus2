@@ -63,6 +63,8 @@ def test_one_click_entry_points():
     assert b'cd /d "%~dp0"' in start and b'call Setup.cmd --start' in start
     assert b"windows_setup.py" in install and b"start.mjs" in install
     assert b"\r\n" in start and b"\r\n" in install
+    assert start.isascii() and install.isascii()
+    assert (setup.ROOT / "tools/bootstrap.ps1").read_bytes().startswith(b"\xef\xbb\xbf")
 
 
 def test_ready_installation_skips_setup(tmp_path, monkeypatch):

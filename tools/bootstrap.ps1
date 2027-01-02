@@ -1,7 +1,24 @@
 ﻿# Windows PowerShell 5.1. Use the system curl before Python is available.
-param([string]$Name, [string]$Url, [string]$Digest, [string]$ResultFile, [switch]$ToolsOnly)
+param([string]$Name, [string]$Url, [string]$Digest, [string]$ResultFile, [switch]$ToolsOnly, [string]$Prompt)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+# Keep non-ASCII prompts out of cmd.exe's batch parser.
+if ($Prompt -eq 'Proxy') {
+    Write-Host '是否允许本次安装使用已配置的 HTTP 代理？不会修改系统设置。'
+    Write-Host '1. 自动比较直连与代理的响应速度'
+    Write-Host '2. 仅直连'
+    do {
+        $answer = Read-Host '请选择 1 或 2'
+        if ($null -eq $answer) { exit 1 }
+    } until ($answer -in '1','2')
+    if ($answer -eq '1') { exit 10 }
+    exit 11
+}
+if ($Prompt -eq 'Failed') {
+    Write-Host '启动未完成。请查看上方信息，处理后重试。'
+    exit 1
+}
+if ($ResultFile) { Write-Host '正在检测本机 Python 环境……' }
 $root = Split-Path $PSScriptRoot -Parent
 $kit = Join-Path $root '.local\oneclick'
 [IO.Directory]::CreateDirectory($kit) | Out-Null
