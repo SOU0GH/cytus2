@@ -1,0 +1,3 @@
+# Preserve CRLF for Windows batch files in GitHub source archives.
+Setup.cmd -text
+Start.cmd -text

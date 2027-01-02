@@ -1,0 +1,217 @@
+.mu {
+  grid-column: 2/-1;
+  width: 100%;
+  max-width: 1280px;
+  min-width: 0;
+  margin: auto auto 0;
+  margin-top: 0;
+  padding: 30px clamp(14px, 4vw, 64px) 110px;
+}
+.mu header > small,
+.mu button[aria-pressed="true"],
+.mu-dock button[aria-pressed="true"],
+.mu-row.active strong,
+.mu-row.active b {
+  color: var(--accent);
+}
+.mu header > small {
+  letter-spacing: 0.16em;
+  font: 12px var(--mono);
+}
+.mu h1 {
+  margin: 5px 0 20px;
+  color: var(--text-strong);
+}
+.mu-tabs,
+.mu-tools,
+.mu-name,
+.mu-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mu-tabs,
+.mu-tools {
+  flex-wrap: wrap;
+}
+.mu-tools {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  padding: 16px 0;
+  background: var(--bg);
+}
+.mu button,
+.mu input,
+.mu select,
+.mu-dock button,
+.mu-play {
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  border: 1px solid var(--line-strong);
+  padding: 8px 13px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.mu input {
+  flex: 1;
+  min-width: 180px;
+  cursor: text;
+}
+.mu-tabs button[aria-pressed="true"],
+.mu button:hover,
+.mu-dock button:hover {
+  border-color: var(--accent-dim);
+  background: #12303a;
+}
+.mu .mu-play,
+.mu-play,
+.mu .mu-play:hover {
+  background: var(--accent);
+  color: #072328;
+  font-weight: 600;
+}
+.mu-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px 54px 76px 43px 32px;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 67px;
+}
+.mu-row:hover,
+.mu-row.active {
+  background: linear-gradient(95deg, #163139, var(--panel));
+}
+.mu-row button,
+.mu-row button:hover {
+  border: 0;
+  background: none;
+  padding: 8px;
+  text-align: left;
+}
+.mu-name,
+.mu-name span {
+  min-width: 0;
+}
+.mu-name img,
+.mu-note {
+  width: 50px;
+  height: 50px;
+  object-fit: cover;
+  border-radius: 6px;
+  flex: none;
+  background: var(--panel-2);
+  text-align: center;
+  line-height: 50px;
+}
+.mu-name small,
+.mu-name strong {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.mu-name strong {
+  color: var(--text-strong);
+  font-weight: 550;
+}
+.mu-name small,
+.mu-row small,
+.mu-row b,
+.mu-row time,
+.mu-row a {
+  color: var(--muted);
+  font-size: 13px;
+}
+.mu-row time {
+  font-family: var(--mono);
+}
+.mu-row button[aria-pressed],
+.mu-row a {
+  font-size: 20px;
+  text-align: center;
+}
+.mu-row a:hover {
+  color: var(--accent);
+}
+.mu-row a.mu-score {
+  padding: 3px 4px;
+  border: 1px solid var(--accent-dim);
+  border-radius: 5px;
+  margin-right: 5px;
+  font: 12px var(--font);
+  text-align: center;
+  color: var(--accent);
+}
+.mu-dock:not([hidden]) {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(295px, 42%) auto;
+  align-items: center;
+  gap: 14px;
+  background: #101a24;
+  border-top: 1px solid var(--accent-dim);
+  box-shadow: 0 -6px 30px #0006;
+  padding: 12px 3vw;
+}
+.mu-dock audio {
+  width: 100%;
+  height: 44px;
+}
+.mu-dock button {
+  padding: 7px 10px;
+}
+body:has(.mu-dock:not([hidden])) .shell {
+  padding-bottom: 84px;
+}
+@media (max-width: 800px) {
+  .mu-dock:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 7px;
+    padding: 8px 12px;
+  }
+  .mu-dock audio {
+    grid-area: 2/1/3/-1;
+    height: 36px;
+  }
+  .mu-dock button {
+    font-size: 13px;
+    padding: 6px;
+  }
+  .mu-name img,
+  .mu-note {
+    width: 40px;
+    height: 40px;
+  }
+  .mu-row {
+    grid-template-columns: minmax(0, 1fr) 42px 56px 34px 24px;
+  }
+  .mu-row > small {
+    display: none;
+  }
+  .mu-tools,
+  .mu-tabs {
+    gap: 6px;
+    font-size: 13px;
+  }
+  .mu-tools input {
+    min-width: 125px;
+  }
+  .mu button,
+  .mu input,
+  .mu select {
+    padding: 7px;
+  }
+  body:has(.mu-dock:not([hidden])) .shell {
+    padding-bottom: 115px;
+  }
+}
+@media (max-width: 720px) {
+  .mu {
+    grid-column: 1;
+  }
+}

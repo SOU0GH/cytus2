@@ -1,0 +1,15 @@
+{
+  "01 曲目音频": "viewer/public/media/audio/tracks",
+  "02 曲绘大图": "viewer/public/media/song-covers/original",
+  "03 界面及其他贴图": "viewer/public/media/graphics/textures",
+  "04 补充影片": "viewer/public/media/videos/supplemental",
+  "05 其他音效": "viewer/public/media/audio/sound/effects",
+  "06 动图": "viewer/public/media/graphics/animations",
+  "07 文本与配置": "cytus2_work/resources/config",
+  "08 安卓资源": "cytus2_work/resources/android",
+  "09 其他原始数据": "cytus2_work/resources/raw",
+  "10 字体": "viewer/public/media/fonts",
+  "11 模型": "cytus2_work/resources/models",
+  "12 图集切片": "viewer/public/media/graphics/sprites",
+  "13 Unity 对象数据": "cytus2_work/resources/unity"
+}

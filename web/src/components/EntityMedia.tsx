@@ -1,0 +1,76 @@
+import { SongPlay } from "../views/Music";
+import { MediaImage } from "./Media";
+import {
+  isGalleryItem,
+  isIllustration,
+  isImPost,
+  isSong,
+  recordOf,
+} from "../data/database";
+import type { BaseEntity } from "../types";
+
+export function EntityMedia({ entity }: { readonly entity: BaseEntity }) {
+  if (isIllustration(entity)) {
+    const key = entity.asset_id.split("/").pop() ?? entity.game_id;
+    return (
+      <div className="entity-media">
+        <MediaImage
+          id={key}
+          kind="illustration"
+          alt={entity.game_id}
+          className="entity-illustration"
+        />
+      </div>
+    );
+  }
+  if (isImPost(entity)) {
+    if (entity.attachments.length === 0) {
+      return null;
+    }
+    return (
+      <div className="entity-media post-media">
+        {entity.attachments.map((id) => (
+          <MediaImage
+            key={id}
+            id={id}
+            kind="image"
+            alt={id}
+            className="post-attachment"
+          />
+        ))}
+      </div>
+    );
+  }
+  if (isSong(entity)) {
+    return (
+      <div className="entity-media">
+        <MediaImage
+          id={entity.game_id}
+          kind="cover"
+          alt={entity.name ?? entity.game_id}
+          className="song-cover"
+        />
+        <SongPlay code={entity.game_id} />
+      </div>
+    );
+  }
+  if (isGalleryItem(entity)) {
+    const data = recordOf(entity);
+    const location = String(data["location"] ?? "");
+    if (!location || String(data["kind"] ?? "") !== "image") {
+      return null;
+    }
+    return (
+      <div className="entity-media">
+        <MediaImage
+          id={location}
+          kind="image"
+          natural
+          alt={String(data["name"] ?? location)}
+          className="gallery-image"
+        />
+      </div>
+    );
+  }
+  return null;
+}
