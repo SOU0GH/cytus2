@@ -372,6 +372,8 @@ def main():
     os.environ.pop("CYTUS2_MEDIA_DIR", None)
     os.environ["PATH"] = str(KIT) + os.pathsep + os.environ["PATH"]
     if "--start" in sys.argv and "--check" not in sys.argv and ready():
+        from chart_library import upgrade_story_charts
+        upgrade_story_charts(ROOT)
         marker = KIT / "complete"
         revision = web_revision()
         if marker.read_bytes() != revision.encode():

@@ -120,7 +120,60 @@ def chart_key(row):
         return song, f"{song}_{DIFFICULTIES.index(diff)}"
 
 
-def build_charts(sources: dict, rows: list, entries: list, output: Path, animations=None, flags=None):
+def add_story_charts(index, entries, text, output):
+    """Story bundles carry their own score, outside the shop difficulty table."""
+    added = 0
+    for track in entries:
+        if track["ext"] != "flac":
+            continue
+        match = re.fullmatch(r"songdata_([a-z0-9_]+)\.ab", track.get("src", "").lower())
+        if not match:
+            continue
+        song = match[1]
+        if song in index["songs"]:
+            continue
+        key = song + "_0"
+        folder = text / ("songdata_" + song)
+        if not folder.is_dir():
+            continue
+        source = next((p for p in folder.iterdir() if p.name.lower() == key and p.is_file()), None)
+        if not source:
+            continue
+        try:
+            raw = source.read_text("utf-8-sig")
+            data = json.loads(raw)
+            if not (isinstance(data, dict) and data.get("time_base", 0) > 0 and data.get("page_list")
+                    and data.get("tempo_list") and isinstance(data.get("note_list"), list) and data["note_list"]):
+                continue
+            special = special_chart(data)
+        except (ValueError, TypeError, KeyError, AttributeError):
+            continue
+        write_atomic(output / (key + ".json"), raw)
+        label = "Boss" if "bossstage" in song else "Story"
+        index["songs"][song] = [dict(key=key, difficulty=label, level="", track=track["id"], special=special)]
+        added += 1
+    index["storyChartsIndexed"] = True
+    return added
+
+
+def upgrade_story_charts(root):
+    # Only augment the cached catalog. Rebuilding from cleaned bundles would
+    # discard regular charts and the UI animation bindings.
+    cache = root / "build/library"
+    path = cache / "charts/index.json"
+    text = root / "cytus2_work/text"
+    if not path.is_file() or not text.is_dir():
+        return
+    index = json.loads(path.read_bytes())
+    if index.get("storyChartsIndexed"):
+        return
+    entries = json.loads((cache / "index.json").read_bytes())
+    added = add_story_charts(index, entries, text, path.parent)
+    write_atomic(path, json.dumps(index, ensure_ascii=False, separators=(",", ":")))
+    print(f"补充了 {added} 份 Boss 和剧情谱面。")
+
+
+def build_charts(sources: dict, rows: list, entries: list, output: Path, animations=None, flags=None, text=None):
     flags = flags or {}
     output.mkdir(parents=True, exist_ok=True)
     tracks = {Path(f["path"]).stem.split(" - ")[0].lower(): f["id"]
@@ -162,6 +215,8 @@ def build_charts(sources: dict, rows: list, entries: list, output: Path, animati
     index = {"songs": charts, "frames": sprite_frames(entries), "marks": pack_marks(entries), "missing": missing}
     if animations is not None:
         index["clips"], index["pivots"] = animations
+    if text is not None:
+        add_story_charts(index, entries, text, output)
     write_atomic(output / "index.json", json.dumps(index, ensure_ascii=False, separators=(",", ":")))
     return index
 
@@ -180,7 +235,7 @@ def main(flags=None):
             )
         except (BadZipFile, OSError) as exc:
             print(f"Animation archive unavailable: {exc}")
-    index = build_charts(sources, rows, entries, CACHE / "charts", animations, flags)
+    index = build_charts(sources, rows, entries, CACHE / "charts", animations, flags, WORK / "text")
     reasons = Counter(reason for _, reason in index["missing"])
     print(f"{len(index['songs'])} songs, {len(rows)-len(index['missing'])}/{len(rows)} charts. "
           f"{len(animations[0])} local sprite clips. Missing by reason: {dict(reasons)}")

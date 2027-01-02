@@ -263,6 +263,7 @@ let special = 0,
   actions = 0,
   transformed = 0,
   withEvents = 0;
+let storyCount = 0;
 let count = 0,
   notes = 0,
   variable = 0;
@@ -313,10 +314,16 @@ for (const [song, levels] of Object.entries(index.songs)) {
       const track = library[level.track];
       assert.ok(track.seconds > 0 && track.ext === "flac");
       assert.ok(track.src.toLowerCase() === "songdata_" + song + ".ab");
-      assert.equal(
-        path.basename(track.path, ".flac").split(" - ")[0].toLowerCase(),
-        recordings.get((song + "@" + level.difficulty).toLowerCase()),
-      );
+      if (["Boss", "Story"].includes(level.difficulty)) {
+        assert.equal(level.key, song + "_0");
+        assert.ok(chart.notes.length);
+        storyCount++;
+      } else {
+        assert.equal(
+          path.basename(track.path, ".flac").split(" - ")[0].toLowerCase(),
+          recordings.get((song + "@" + level.difficulty).toLowerCase()),
+        );
+      }
       tracks.add(track.id);
       let prev = -Infinity;
       for (const n of chart.notes) {
@@ -341,6 +348,7 @@ for (const [song, levels] of Object.entries(index.songs)) {
 }
 console.log({
   count,
+  storyCount,
   notes,
   variable,
   special,
@@ -355,7 +363,7 @@ console.log({
 console.log(failures.slice(0, 6), overrun.slice(0, 6));
 if (
   !count ||
-  count + index.missing.length !== rows.length ||
+  count - storyCount + index.missing.length !== rows.length ||
   failures.length ||
   overrun.length
 )

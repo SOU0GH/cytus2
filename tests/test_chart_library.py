@@ -103,3 +103,24 @@ def test_sprite_order_and_optional_inputs(tmp_path):
                          [], tmp_path)
     assert not index["songs"]
     assert index["missing"] == [["test_0","bundle"]]
+
+def test_story_index_upgrade_keeps_regular_charts_and_bindings(tmp_path):
+    from chart_library import upgrade_story_charts
+    cache = tmp_path / "build/library"
+    charts = cache / "charts"
+    charts.mkdir(parents=True)
+    old = {"songs": {"main": [{"track": 0}]}, "clips": {"click": {}}, "pivots": {"8": [3, 7]}}
+    (charts / "index.json").write_text(json.dumps(old))
+    entries = [{"id": 7, "src": "songdata_finalbossstage_1.ab", "ext": "flac", "thumb": ""}]
+    (cache / "index.json").write_text(json.dumps(entries))
+    folder = tmp_path / "cytus2_work/text/songdata_finalbossstage_1"
+    folder.mkdir(parents=True)
+    raw = json.dumps({"time_base": 480, "page_list": [{}], "tempo_list": [{}], "note_list": [{"tick": 0}]})
+    (folder / "FinalBossStage_1_0").write_text(raw)
+    upgrade_story_charts(tmp_path)
+    upgrade_story_charts(tmp_path)
+    result = json.loads((charts / "index.json").read_bytes())
+    assert result["songs"]["main"] == old["songs"]["main"]
+    assert result["clips"] == old["clips"] and result["pivots"] == old["pivots"]
+    assert [d["track"] for d in result["songs"]["finalbossstage_1"]] == [7]
+    assert (charts / "finalbossstage_1_0.json").read_text() == raw
