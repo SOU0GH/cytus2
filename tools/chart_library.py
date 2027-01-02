@@ -8,6 +8,7 @@ from collections import Counter
 from pathlib import Path
 from zipfile import BadZipFile
 
+from setup_progress import progress
 from library_layout import category
 from local_library import CACHE, EXTRA, LIBRARY, ROOT, WORK, bundles
 from chart_animations import read_animations
@@ -118,7 +119,7 @@ def build_charts(sources: dict, rows: list, entries: list, output: Path, animati
         key = f"{song}_{DIFFICULTIES.index(diff)}"
         track = tracks.get((row.get("music_id") or song).lower())
         groups.setdefault(song, {})[key] = (diff, row["level"], track)
-    for song, targets in groups.items():
+    for song, targets in progress(groups.items(), "建立谱面索引"):
         path = sources.get(f"songdata_{song}.ab")
         if not path:
             missing.extend([key, "bundle"] for key in targets)

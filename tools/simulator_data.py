@@ -34,6 +34,7 @@ from functools import lru_cache
 from pathlib import Path
 from zipfile import ZipFile
 
+from setup_progress import progress
 from library_layout import LIBRARY, ROOT, category
 
 CACHE = ROOT / "build" / "library"
@@ -293,7 +294,7 @@ def archive_object(zipped: ZipFile, path: str) -> dict:
 def export_animations(archive: Path, atlas, textures) -> dict:
     clips: dict[str, list[dict]] = defaultdict(list)
     with ZipFile(archive) as zipped:
-        for path in zipped.namelist():
+        for path in progress(zipped.namelist(), "解析动画"):
             if not path.startswith("AnimationClip/") or not path.endswith((".json", ".bin")):
                 continue
             parts = path.split("/")
@@ -639,7 +640,7 @@ def main() -> int:
           f"({with_frames} sprite, {with_curves} curve)")
 
     scenes = {}
-    for name in gameplay_scenes(archive):
+    for name in progress(gameplay_scenes(archive), "解析演出场景"):
         scene_path = UIDATA / name
         if not scene_path.is_file():
             scene_path = SCENES / name

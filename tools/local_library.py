@@ -15,6 +15,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 import packed_audio as audio
+from setup_progress import progress
 from library_layout import LIBRARY, ROOT, categories, category
 
 AUDIO = "01 曲目音频"
@@ -29,9 +30,9 @@ def prepare_apk(apk: Path, dest: Path) -> int:
     dest.mkdir(parents=True, exist_ok=True)
     count = 0
     with ZipFile(apk) as archive:
-        for item in archive.infolist():
-            if not re.fullmatch(r"assets/assetpack/[\w. -]+\.ab", item.filename):
-                continue
+        members = [item for item in archive.infolist()
+                   if re.fullmatch(r"assets/assetpack/[\w. -]+\.ab", item.filename)]
+        for item in progress(members, "提取 APK", weight=lambda member: member.file_size):
             target = dest / Path(item.filename).name
             if not target.exists():
                 with TemporaryDirectory(dir=dest) as staging:
@@ -175,7 +176,7 @@ def build(root: Path, cache: Path, songs: dict, covers: dict, extra: set[str]) -
     index = cache / "index.json"
     previous = json.loads(index.read_text("utf-8")) if index.exists() else []
     entries = []
-    for i, (path, rel, src, name) in enumerate(inventory(root)):
+    for i, (path, rel, src, name) in enumerate(progress(inventory(root), "生成索引和缩略图")):
         ext = Path(rel).suffix[1:].lower()
         packed = path.suffix == ".zip" and ext in {"wav", "flac"}
         info = audio.metadata(path) if packed else {}
@@ -239,7 +240,7 @@ def main() -> int:
         if not shutil.which("ffmpeg"):
             parser.error("ffmpeg is required on PATH")
         sources = dict(bundles(WORK / "ab")) | dict(bundles(WORK / "media_bundles")) | extra
-        for number, (source, path) in enumerate(sources.items(), 1):
+        for number, (source, path) in enumerate(progress(sources.items(), "导入曲目"), 1):
             if number % 25 == 0:
                 print(f"[{number}/{len(sources)}] FLAC", flush=True)
             try:

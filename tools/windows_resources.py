@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPCookieProcessor, Request, build_opener
 from zipfile import BadZipFile, ZipFile
 
+from setup_progress import bar, progress, show
 from local_library import bundles
 
 APK_NAME = "Cytus II_5.3.1.apk"
@@ -44,7 +45,14 @@ def matches(path, size, digest, cache):
     tag = [digest, *fingerprint(path)]
     if cache.get(str(path)) != tag:
         with path.open("rb") as stream:
-            if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+            hasher = hashlib.sha256()
+            update = 0
+            while block := stream.read(1024 * 1024):
+                hasher.update(block)
+                if size >= 64 * 1024**2 and (time.monotonic() >= update or stream.tell() == size):
+                    show(f"{bar(stream.tell(), size)} 校验 {path.name}", stream.tell() == size)
+                    update = time.monotonic() + 1
+            if hasher.hexdigest() != digest:
                 return False
         cache[str(path)] = tag
     return True
@@ -121,8 +129,8 @@ def transfer(opener, url, part, size):
                     raise ValueError("下载内容超过预期大小。")
                 out.write(block)
                 if time.monotonic() >= update or done == size:
-                    print(f"  {done/size:.1%}  {done//1048576} / {size//1048576} MiB", flush=True)
-                    update = time.monotonic() + 5
+                    show(f"{bar(done, size)} 下载 {done//1048576}/{size//1048576} MiB", done == size)
+                    update = time.monotonic() + 1
         if done != size:
             raise OSError("下载中断")
 
@@ -191,7 +199,7 @@ def ensure_apk(root, kit, cache):
 def unpack(archive, staging, missing):
     # Only write known flat bundle names. Never use a ZIP member as a destination path.
     with ZipFile(archive) as z:
-        for item in z.infolist():
+        for item in progress(z.infolist(), "解包扩展曲包"):
             path = Path(item.filename)
             if item.is_dir() or path.suffix.lower() != ".ab":
                 continue
@@ -213,7 +221,7 @@ def unpack(archive, staging, missing):
 def ensure_packs(root, kit, cache):
     folder = root / "AssetBundles"
     existing = dict(bundles(folder))
-    missing = [name for name, spec in PACKS.items() if not matches(existing.get(name), *spec, cache)]
+    missing = [name for name, spec in progress(PACKS.items(), "校验扩展曲包") if not matches(existing.get(name), *spec, cache)]
     print(f"扩展曲包校验通过 {len(PACKS)-len(missing)}/{len(PACKS)}", flush=True)
     if not missing:
         return

@@ -51,6 +51,23 @@ APK 和 321 个曲包按内容匹配。曲包 ZIP 只提取清单中的文件。
 - **源码更新或索引异常**　关闭服务后双击 `Setup.cmd`，重新执行安装与构建，结束后自动打开网页。`Setup.cmd --setup-only` 完成后不打开网页。
 - **检查失败**　查看窗口提示和 `.local\oneclick\setup.log`。首次安装会准备 uv、Python、UnityPy、Pillow、Node.js、pnpm、FFmpeg 与 Il2CppDumper。依赖和缓存位于 `.local\oneclick\`、`web\node_modules\`，输出位于 `cytus2_work\`、`viewer\public\media\`、`build\`。
 
+### 下载与解包进度
+
+启动时会优先复用有效的本地环境。uv 下载失败会尝试清华和阿里云镜像，Python 依赖和前端依赖也支持自动换源。支持分段的较大工具包默认使用 4 路下载，失败后回退到单路。工具包通过固定哈希校验后才会安装。
+
+安装窗口显示当前步骤。APK 提取按字节计算进度，同时列出文件数。贴图、曲目和索引等按处理数量计算，每个阶段单独计数。子进程超过 3 秒没有报告进度时会显示已用时间，详细输出见 `.local\oneclick\setup.log`。
+
+如需手动换源，可在启动前设置以下环境变量。使用受信任的 HTTPS 镜像。
+
+| 变量 | 用途 |
+| --- | --- |
+| `CYTUS2_THREADS` | 1 至 8 路，设置为 1 可关闭工具包分段下载 |
+| `CYTUS2_UV_MIRROR` | uv 下载镜像根地址，如 `https://pypi.tuna.tsinghua.edu.cn` |
+| `CYTUS2_PYPI` | Python 包索引，如 `https://pypi.tuna.tsinghua.edu.cn/simple` |
+| `UV_PYTHON_INSTALL_MIRROR` | uv 支持的 Python 运行时镜像 |
+| `CYTUS2_NPM` | 前端依赖源，如 `https://registry.npmmirror.com` |
+| `CYTUS2_GITHUB_PROXY` | GitHub 工具压缩包的备用下载前缀，需支持在前缀后追加完整 URL |
+
 ## 免责声明
 
 本项目是独立维护的非官方工具，供个人在本机阅读剧情、查阅谱面和管理有权使用的素材。项目与 Rayark 等权利方无隶属或代言关系。游戏名称、商标、程序、音乐、谱面、美术及剧情等内容的权利归各自权利人。仓库的源码许可不授予游戏内容的使用或再分发权。

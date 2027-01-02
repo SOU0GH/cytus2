@@ -14,9 +14,11 @@ import tarfile
 import traceback
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from urllib.request import urlopen
+from threading import Event, Thread
+from time import monotonic
 from zipfile import BadZipFile, ZipFile
 
+from setup_progress import bar, progress, show
 import windows_resources as resources
 from library_assets import UI, UNITY, stage
 from library_layout import asset_path, category
@@ -42,33 +44,54 @@ def run(*args, cwd=ROOT):
             args, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
         ) as child:
-            for line in child.stdout:
-                log.write(line)
-                log.flush()
-                if re.match(r"^(== |  (?:image|illustration|video)|\d+ (files|inputs)|\[\d+/|bundles )", line):
-                    print("  " + line.strip(), flush=True)
+            label = next((Path(str(a)).name for a in args[1:] if str(a).endswith((".py", ".js"))),
+                         Path(args[0]).name)
+            start = last = monotonic()
+            stop = Event()
+
+            def heartbeat():
+                while not stop.wait(3):
+                    now = monotonic()
+                    if now - last >= 3:
+                        show(f"  {label}  已用 {int(now - start)} 秒，距上次进度 {int(now - last)} 秒")
+
+            thread = Thread(target=heartbeat, daemon=True)
+            thread.start()
+            try:
+                for line in child.stdout:
+                    log.write(line)
+                    log.flush()
+                    text = line.strip()
+                    if re.match(r"^\[[#-]+\]", text):
+                        last = monotonic()
+                        show(text, "100.0%" in text)
+                    elif re.match(r"^(== |Progress:|\d+ (files|inputs)|\[\d+/|bundles )", text):
+                        last = monotonic()
+                        show(text[:100], True)
+                    elif match := re.fullmatch(r"([\w -]+) (\d+)/(\d+)", text):
+                        last = monotonic()
+                        done, total = map(int, match.groups()[1:])
+                        show(f"{bar(done, total)} {text}", done == total)
+            finally:
+                stop.set()
+                thread.join()
+                show(f"  {label}  用时 {monotonic()-start:.1f} 秒", True)
             if child.wait():
                 raise RuntimeError(f"{Path(args[0]).name} 执行失败，退出码 {child.returncode}")
 
 
 def download(name, url, digest):
     path = KIT / name
-    if not path.is_file():
-        print(f"下载 {name} …", flush=True)
-        temp = path.with_suffix(".part")
-        try:
-            with urlopen(url, timeout=90) as response, temp.open("wb") as stream:
-                shutil.copyfileobj(response, stream)
-        except OSError:
-            subprocess.run(["curl.exe", "-fL", "--http1.1", "--retry", "3",
-                            "--connect-timeout", "25", "-o", temp, url], check=True)
-        temp.replace(path)
     algorithm = "sha256" if len(digest) == 64 else "sha512"
-    with path.open("rb") as f:
-        actual = hashlib.file_digest(f, algorithm).hexdigest()
-    if actual != digest:
-        path.rename(path.with_suffix(".bad-" + actual[:10]))
-        raise ValueError(f"{name} 文件校验失败，已停止。请重试。")
+    if path.is_file():
+        with path.open("rb") as stream:
+            if hashlib.file_digest(stream, algorithm).hexdigest() == digest:
+                return path
+    subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File",
+                    ROOT / "tools/bootstrap.ps1", "-Name", name, "-Url", url, "-Digest", digest], check=True)
+    with path.open("rb") as stream:
+        if hashlib.file_digest(stream, algorithm).hexdigest() != digest:
+            raise ValueError(f"{name} 文件校验失败")
     return path
 
 
@@ -221,7 +244,7 @@ def clean_staging(apks, work=WORK):
                         targets.append(roots[1] / name)
                     for target in targets:
                         staged.setdefault(target, []).append((int(match[3] or 0), item))
-            for dest, chunks in staged.items():
+            for dest, chunks in progress(staged.items(), "核对中间文件"):
                 if dest.parent not in allowed or dest.is_symlink() or not dest.is_file():
                     continue
                 try:
@@ -289,7 +312,7 @@ def save_inputs(stamp, current):
 
 def main():
     KIT.mkdir(parents=True, exist_ok=True)
-    os.environ.update(PYTHONUTF8="1", PYTHONPATH=str(ROOT / "tools"))
+    os.environ.update(PYTHONUTF8="1", PYTHONPATH=str(ROOT / "tools"), CYTUS2_PROGRESS="1")
     os.environ.pop("CYTUS2_MEDIA_DIR", None)
     os.environ["PATH"] = str(KIT) + os.pathsep + os.environ["PATH"]
     local = "--local" in sys.argv
@@ -338,7 +361,23 @@ def main():
     if not legacy and not stamp.exists() and shutil.disk_usage(ROOT).free < 15 * 1024**3:
         print("提示：下载资源后建议再预留 15 GB 供解包和构建使用。")
     pnpm = tools()
-    run(pnpm, "install", "--frozen-lockfile", cwd=WEB)
+    registries = [os.environ.get("CYTUS2_NPM"), "https://registry.npmjs.org", "https://registry.npmmirror.com"]
+    registries = list(dict.fromkeys(filter(None, registries)))
+    threads = os.environ.get("CYTUS2_THREADS", "4")
+    if not re.fullmatch(r"[1-8]", threads):
+        threads = "4"
+    for registry in registries:
+        if not re.fullmatch(r"https://[a-zA-Z0-9._:/-]+", registry):
+            raise ValueError("CYTUS2_NPM 必须是 HTTPS 软件源地址。")
+        print("安装前端依赖", registry, flush=True)
+        try:
+            run(pnpm, "install", "--frozen-lockfile", "--fetch-retries=1", "--fetch-timeout=25000",
+                "--network-concurrency=" + threads, "--registry=" + registry, cwd=WEB)
+            break
+        except RuntimeError:
+            if registry == registries[-1]:
+                raise
+            print("前端依赖安装失败，切换下载源……")
     complete = KIT / "complete"
     was_complete = complete.exists()
     complete.unlink(missing_ok=True)

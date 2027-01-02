@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import packed_audio as audio
+from setup_progress import progress
 from library_layout import asset_path, category
 from local_library import LIBRARY, ROOT, WORK, safe_name, song_db
 
@@ -26,7 +27,7 @@ def stage(apk: Path, ui: Path, library: Path) -> None:
     """Collect Unity streams and simple resources. Reject unsafe archive paths."""
     parts = {}
     with ZipFile(apk) as z:
-        for member in z.infolist():
+        for member in progress(z.infolist(), "整理 APK 文件"):
             name = member.filename
             if member.is_dir() or any(
                 not p or p in {".", ".."} or "\\" in p or ":" in p for p in name.split("/")
@@ -54,7 +55,7 @@ def stage(apk: Path, ui: Path, library: Path) -> None:
                     shutil.copyfileobj(src, out)
                 temp.replace(target)
         ui.mkdir(parents=True, exist_ok=True)
-        for target, chunks in parts.items():
+        for target, chunks in progress(parts.items(), "合并 Unity 资源"):
             if target.exists():
                 continue
             with TemporaryDirectory(dir=ui) as staging:
@@ -164,7 +165,7 @@ def main() -> None:
     errors = 0
     temp = dest.with_suffix(".tmp")
     with ZipFile(temp, "w", ZIP_DEFLATED, compresslevel=1) as archive:
-        for index, source in enumerate(sorted(jobs), 1):
+        for index, source in enumerate(progress(sorted(jobs), "导出贴图、音效和模型"), 1):
             if index % 250 == 0:
                 print(f"[{index}/{len(jobs)}] Unity", flush=True)
             try:
